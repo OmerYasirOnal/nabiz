@@ -6,7 +6,7 @@ out=${1:-"$source_dir/appstore/screenshots"}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
-for f in main MenuMeter Panels Settings Ledger History Tests Sandbox Import; do cp "$source_dir/$f.swift" "$work/"; done
+for f in main MenuMeter Panels Settings Ledger History Tests Sandbox Import Review; do cp "$source_dir/$f.swift" "$work/"; done
 # Uygulamanın üst düzey başlatma kodu çıkarılır; giriş noktası StoreShots olur.
 python3 - "$work/main.swift" <<'PY'
 import sys;from pathlib import Path
