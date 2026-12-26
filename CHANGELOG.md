@@ -2,7 +2,7 @@
 
 Changes you can notice as a user. Version numbers match `version=` in `app/build.zsh`; new lines go under "Unreleased", and the section of a version becomes its GitHub release notes.
 
-## Unreleased
+## 1.7
 
 - The panel now starts with a plain answer: your Mac is fine, or what is wrong and what you can do about it.
 - New, simpler look in light and dark; follow the system or choose one in Settings.

@@ -18,8 +18,8 @@ fi
 if [[ $ci == 1 ]]; then
   [[ -z ${NABIZ_SIGN_IDENTITY:-} && -z ${NABIZ_BUNDLE_ID:-} && ${NABIZ_MIGRATION_BUILD:-0} != 1 ]] || fail "NABIZ_CI=1 imza kimliği, bundle id veya geçiş derlemesi kabul etmez."
 fi
-version=1.6
-build_number=12
+version=1.7
+build_number=13
 if [[ $appstore == 1 ]]; then
   output_dir=${NABIZ_BUILD_DIR:-"$source_dir/build-appstore"}
   bundle_id=${NABIZ_BUNDLE_ID:-com.omeryasir.nabiz}
