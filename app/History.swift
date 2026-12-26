@@ -7,38 +7,26 @@ import AppKit
 /// Geçmişin "zorlanma" ölçütü. Doğrudan dağıtım sürümü fan RPM'i, Mac App Store sürümü (SMC yok) macOS ısı baskısını kullanır.
 enum HistoryTerms {
     #if NABIZ_APPSTORE
-    static var tile:String {L("ISI BASKISI","THERMAL PRESSURE")}
-    static var question:String {L("ISI BASKISI NE ZAMAN ARTTI?","WHEN DID THERMAL PRESSURE RISE?")}
+    static var tile:String {L("Isınma süresi","Time spent hot")}
+    static var question:String {L("Mac'iniz ne zaman ısındı?","When did your Mac heat up?")}
     static var legend:String {L("ısı baskısı","thermal pressure")}
     static var tileTip:String {L("macOS ısı baskısının \"hafif artmış\" veya üstünde olduğu süre.","Time macOS thermal pressure was \"fair\" or higher.")}
     static var calm:String {L("Bu aralıkta ısı baskısı hiç artmadı.","Thermal pressure never rose in this range.")}
-    static var apps:String {L("ISI BASKISI ARTARKEN ÇALIŞAN UYGULAMALAR","APPS RUNNING WHILE THERMAL PRESSURE ROSE")}
+    static var apps:String {L("Isınırken çalışan uygulamalar","Apps running while it was hot")}
     static var noApps:String {L("Isı baskısıyla aynı anda belirgin işlemci yükü ölçülmedi.","No notable CPU load was measured during thermal pressure.")}
     static var record:String {L("Isı geçmişini kaydet","Record thermal history")}
     static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: ısı baskısının ne zaman arttığını ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when thermal pressure rose and which apps were running.")}
     #else
-    static var tile:String {L("YÜKSEK FAN","HIGH FAN")}
-    static var question:String {L("FANLAR NE ZAMAN YÜKSEK DÖNDÜ?","WHEN DID THE FANS RUN HIGH?")}
+    static var tile:String {L("Yüksek fan süresi","Time at high fan speed")}
+    static var question:String {L("Fanlar ne zaman yüksek döndü?","When did the fans run high?")}
     static var legend:String {L("yüksek fan","high fan")}
     static var tileTip:String {L("En az bir fanın 3500 RPM ve üstünde döndüğü süre.","Time at least one fan ran at 3500 RPM or more.")}
     static var calm:String {L("Bu aralıkta fanlar hiç yüksek dönmedi.","The fans never ran high in this range.")}
-    static var apps:String {L("FANLAR YÜKSEKKEN ÇALIŞAN UYGULAMALAR","APPS RUNNING WHILE FANS WERE HIGH")}
+    static var apps:String {L("Fanlar yüksekken çalışan uygulamalar","Apps running while fans were high")}
     static var noApps:String {L("Yüksek fanla aynı anda belirgin işlemci yükü ölçülmedi.","No notable CPU load was measured while the fans were high.")}
     static var record:String {L("Isı ve fan geçmişini kaydet","Record thermal and fan history")}
     static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: fanların ne zaman yükseldiğini, en yüksek sıcaklığı ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when the fans ran high, the peak temperature and which apps were running.")}
     #endif
-}
-
-/// Açık/koyu görünüme kendiliğinden uyan, kenarlıklı yüzey (Ayarlar penceresi kullanır).
-class CardView: NSView {
-    override var wantsUpdateLayer:Bool {true}
-    init(){super.init(frame:.zero);wantsLayer=true;translatesAutoresizingMaskIntoConstraints=false}
-    required init?(coder:NSCoder){fatalError()}
-    override func updateLayer() {
-        layer?.cornerRadius=10;layer?.borderWidth=1
-        layer?.backgroundColor=NSColor.controlBackgroundColor.cgColor
-        layer?.borderColor=NSColor.separatorColor.cgColor
-    }
 }
 
 func historyDuration(_ seconds:Double)->String {
@@ -48,20 +36,6 @@ func historyDuration(_ seconds:Double)->String {
     if minutes<60 {return "\(minutes) "+L("dk","min")}
     let hours=minutes/60,rest=minutes%60
     return hours>=10 || rest==0 ? "\(hours) "+L("sa","h"):"\(hours) "+L("sa","h")+" \(rest) "+L("dk","min")
-}
-
-/// İnce orantı çubuğu.
-final class ShareBar: NSView {
-    var fraction:Double=0 {didSet{needsDisplay=true}}
-    var tint:NSColor=Vital.heat {didSet{needsDisplay=true}}
-    var track:NSColor=Vital.line
-    override var intrinsicContentSize:NSSize {NSSize(width:NSView.noIntrinsicMetric,height:6)}
-    override func draw(_ dirtyRect:NSRect) {
-        let r=bounds.height/2
-        track.setFill();NSBezierPath(roundedRect:bounds,xRadius:r,yRadius:r).fill()
-        let width=max(bounds.height,bounds.width*min(1,max(0,fraction)))
-        tint.setFill();NSBezierPath(roundedRect:NSRect(x:0,y:0,width:width,height:bounds.height),xRadius:r,yRadius:r).fill()
-    }
 }
 
 /// Saat/gün başına çubuk grafik. Turuncu: zorlanma dakikası. Yeşil taban: ölçüldü ve sakindi. Boş: Nabız kapalıydı.
@@ -93,16 +67,13 @@ final class BarChart: NSView {
         let rects=slots(),top=scale
         for (bucket,rect) in zip(buckets,rects) {
             let r=min(3,rect.width/2)
-            NSColor(white:1,alpha:0.04).setFill();NSBezierPath(roundedRect:rect,xRadius:r,yRadius:r).fill()
+            Vital.line.withAlphaComponent(0.45).setFill();NSBezierPath(roundedRect:rect,xRadius:r,yRadius:r).fill()
             switch mode {
             case .strain:
                 if bucket.high>0 {
                     let h=max(4,rect.height*CGFloat(min(1,bucket.high/top)))
                     let bar=NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:h)
-                    NSGraphicsContext.saveGraphicsState()
-                    let glow=NSShadow();glow.shadowColor=Vital.heat.withAlphaComponent(0.6);glow.shadowBlurRadius=6;glow.set()
-                    NSGradient(colors:[Vital.heat,Vital.alert])!.draw(in:NSBezierPath(roundedRect:bar,xRadius:r,yRadius:r),angle:90)
-                    NSGraphicsContext.restoreGraphicsState()
+                    Vital.heat.setFill();NSBezierPath(roundedRect:bar,xRadius:r,yRadius:r).fill()
                 } else if bucket.seconds>0 {
                     Vital.cpu.withAlphaComponent(0.7).setFill()
                     NSBezierPath(roundedRect:NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:3),xRadius:1.5,yRadius:1.5).fill()
@@ -116,7 +87,7 @@ final class BarChart: NSView {
                 }
             }
         }
-        let attributes:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedDigitSystemFont(ofSize:9,weight:.medium),.foregroundColor:Vital.faint]
+        let attributes:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedDigitSystemFont(ofSize:11,weight:.regular),.foregroundColor:Vital.faint]
         for (index,text) in axisLabels() {
             let label=NSAttributedString(string:text,attributes:attributes),size=label.size()
             var x:CGFloat
@@ -160,19 +131,19 @@ final class BarChart: NSView {
 final class SummaryTile: NSView {
     let value:NSTextField,detail=NSTextField(labelWithString:"")
     init(_ title:String,color:NSColor) {
-        value=glowLabel("—",size:24,weight:.bold,color:color)
+        value=label("—",Look.current.digits(24,.semibold),color)
         super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
         let surface=Surface();addSubview(surface)
-        detail.font = .systemFont(ofSize:10.5);detail.textColor=Vital.dim;detail.lineBreakMode = .byTruncatingTail
+        detail.font = .systemFont(ofSize:11.5);detail.textColor=Vital.dim;detail.lineBreakMode = .byTruncatingTail
         detail.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        let stack=NSStackView(views:[caps(title,color:color.withAlphaComponent(0.9)),value,detail]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=2
+        let stack=NSStackView(views:[caption(title),value,detail]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=2
         stack.translatesAutoresizingMaskIntoConstraints=false;addSubview(stack)
         NSLayoutConstraint.activate([surface.leadingAnchor.constraint(equalTo:leadingAnchor),surface.trailingAnchor.constraint(equalTo:trailingAnchor),surface.topAnchor.constraint(equalTo:topAnchor),surface.bottomAnchor.constraint(equalTo:bottomAnchor),
             stack.leadingAnchor.constraint(equalTo:leadingAnchor,constant:12),stack.trailingAnchor.constraint(lessThanOrEqualTo:trailingAnchor,constant:-10),stack.topAnchor.constraint(equalTo:topAnchor,constant:10),stack.bottomAnchor.constraint(equalTo:bottomAnchor,constant:-10)])
         setAccessibilityElement(true);setAccessibilityRole(.group);setAccessibilityLabel(title)
     }
     required init?(coder:NSCoder){fatalError()}
-    func set(_ text:String,_ sub:String,color:NSColor?=nil){value.stringValue=text;if let color {setGlow(value,color)};detail.stringValue=sub;setAccessibilityValue("\(text), \(sub)")}
+    func set(_ text:String,_ sub:String,color:NSColor?=nil){value.stringValue=text;if let color {value.textColor=color};detail.stringValue=sub;setAccessibilityValue("\(text), \(sub)")}
 }
 
 final class HistoryController:NSWindowController,NSWindowDelegate {
@@ -180,8 +151,8 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
     let enabled=PulseSwitch()
     let range=PulseSegments(labels:[L("Bugün","Today"),L("7 gün","7 days"),L("14 gün","14 days")])
     private let strain=SummaryTile(HistoryTerms.tile,color:Vital.heat)
-    private let hottest=SummaryTile(L("EN SICAK","HOTTEST"),color:Vital.heat)
-    private let network=SummaryTile(L("AĞ","NETWORK"),color:Vital.down)
+    private let hottest=SummaryTile(L("En sıcak","Hottest"),color:Vital.heat)
+    private let network=SummaryTile(L("Ağ","Network"),color:Vital.down)
     private let chart=BarChart()
     private let answer=NSTextField(wrappingLabelWithString:"")
     private let legend=NSTextField(labelWithString:"")
@@ -201,8 +172,8 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
     init() {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:Self.contentWidth+40,height:560),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title=L("Nabız · Geçmiş","Nabız · History");window.titleVisibility = .hidden;window.titlebarAppearsTransparent=true;window.isReleasedWhenClosed=false
-        window.appearance=NSAppearance(named:.darkAqua);window.isMovableByWindowBackground=true
-        let background=MonitorBackground();window.contentView=background
+        window.isMovableByWindowBackground=true
+        let background=FillView(Vital.background);window.contentView=background
         super.init(window:window);window.delegate=self
         let width=Self.contentWidth
         root.orientation = .vertical;root.alignment = .leading;root.spacing=12
@@ -246,23 +217,23 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         // Günlük ağ
         netChart.mode = .traffic
         let netLegend=NSTextField(labelWithString:"");netLegend.attributedStringValue=Self.dots([(L("indirme","download"),Vital.down),(L("gönderme","upload"),Vital.up)])
-        netGroup=Self.section(L("GÜNLÜK AĞ KULLANIMI","DAILY NETWORK USAGE"),[netChart,netLegend],width:width)
+        netGroup=Self.section(L("Günlük ağ kullanımı","Daily network use"),[netChart,netLegend],width:width)
         root.addArrangedSubview(netGroup)
 
         // Uygulamalar
         appsList.orientation = .vertical;appsList.alignment = .leading;appsList.spacing=8
-        let note=NSTextField(wrappingLabelWithString:L("Aynı anda ölçülen işlemci yükü; kesin neden değildir.","CPU load measured at the same time; not proof of cause."));note.font = .systemFont(ofSize:10);note.textColor=Vital.faint
+        let note=NSTextField(wrappingLabelWithString:L("Aynı anda ölçülen işlemci yükü; kesin neden değildir.","CPU load measured at the same time; not proof of cause."));note.font = .systemFont(ofSize:11.5);note.textColor=Vital.faint
         appsGroup=Self.section(HistoryTerms.apps,[appsList,note],width:width)
         root.addArrangedSubview(appsGroup)
 
         // Kayıt anahtarı
-        enabled.target=self;enabled.action=#selector(toggle);enabled.controlSize = .small;enabled.setAccessibilityLabel(HistoryTerms.record)
+        enabled.target=self;enabled.action=#selector(toggle);enabled.setAccessibilityLabel(HistoryTerms.record)
         let recordLabel=NSTextField(labelWithString:HistoryTerms.record);recordLabel.font = .systemFont(ofSize:12,weight:.medium);recordLabel.textColor=Vital.text
-        let recordNote=NSTextField(labelWithString:L("Dakikada bir özet · 14 gün · yalnız bu Mac'te","One summary per minute · 14 days · this Mac only"));recordNote.font = .systemFont(ofSize:10);recordNote.textColor=Vital.faint
+        let recordNote=NSTextField(labelWithString:L("Dakikada bir özet · 14 gün · yalnız bu Mac'te","One summary per minute · 14 days · this Mac only"));recordNote.font = .systemFont(ofSize:11.5);recordNote.textColor=Vital.faint
         let texts=NSStackView(views:[recordLabel,recordNote]);texts.orientation = .vertical;texts.alignment = .leading;texts.spacing=1
         let record=NSStackView(views:[texts,NSView(),enabled]);record.orientation = .horizontal;record.alignment = .centerY
         root.addArrangedSubview(record)
-        status.font = .systemFont(ofSize:10);status.textColor=Vital.alert
+        status.font = .systemFont(ofSize:11.5);status.textColor=Vital.alert
         root.addArrangedSubview(status)
         for view in [head,tiles,chartGroup!,emptyGroup!,netGroup!,appsGroup!,record,status] {view.widthAnchor.constraint(equalToConstant:width).isActive=true}
         for view in [answer,chart,legend,emptyText,netChart,appsList,note] {view.widthAnchor.constraint(equalToConstant:width-28).isActive=true}
@@ -274,14 +245,14 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         for (i,(text,color)) in items.enumerated() {
             if i>0 {s.append(NSAttributedString(string:"     "))}
             s.append(NSAttributedString(string:"● ",attributes:[.foregroundColor:color,.font:NSFont.systemFont(ofSize:9)]))
-            s.append(NSAttributedString(string:text,attributes:[.foregroundColor:Vital.faint,.font:NSFont.systemFont(ofSize:10)]))
+            s.append(NSAttributedString(string:text,attributes:[.foregroundColor:Vital.faint,.font:NSFont.systemFont(ofSize:11.5)]))
         }
         return s
     }
-    private static func legendText()->NSAttributedString { dots([(HistoryTerms.legend,Vital.heat),(L("sakin","calm"),Vital.cpu),(L("boş: Nabız kapalıydı","empty: Nabız was closed"),NSColor(white:1,alpha:0.15))]) }
+    private static func legendText()->NSAttributedString { dots([(HistoryTerms.legend,Vital.heat),(L("sakin","calm"),Vital.cpu),(L("boş: Nabız kapalıydı","empty: Nabız was closed"),Vital.line)]) }
     private static func section(_ title:String,_ views:[NSView],width:CGFloat)->NSView {
-        let surface=Surface(radius:14)
-        let stack=NSStackView(views:[caps(title)]+views);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=10
+        let surface=Surface()
+        let stack=NSStackView(views:[caption(title)]+views);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=10
         stack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:14),stack.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-14),stack.topAnchor.constraint(equalTo:surface.topAnchor,constant:12),stack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-12)])
         return surface
@@ -300,7 +271,7 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
             hottest.set("—",recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"))
         }
         let total=saturatedSum(data.traffic.received,data.traffic.sent)
-        network.set(total>0 ? compactBytes(total):"—","↓ \(compactBytes(data.traffic.received))  ↑ \(compactBytes(data.traffic.sent))")
+        network.set(total>0 ? bytes(total):"—","↓ \(bytes(data.traffic.received))  ↑ \(bytes(data.traffic.sent))")
 
         chartGroup.isHidden = !hasData;emptyGroup.isHidden=hasData || recording
         if !hasData && recording {
@@ -319,7 +290,7 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
 
         appsList.arrangedSubviews.forEach{appsList.removeArrangedSubview($0);$0.removeFromSuperview()}
         appsGroup.isHidden = !hasData
-        let apps=Array(data.applications.prefix(5))
+        let apps=Array(Health.friendly(data.applications).prefix(5))
         if apps.isEmpty {
             let empty=NSTextField(wrappingLabelWithString:HistoryTerms.noApps);empty.font = .systemFont(ofSize:11.5);empty.textColor=Vital.dim
             appsList.addArrangedSubview(empty);empty.widthAnchor.constraint(equalToConstant:Self.contentWidth-28).isActive=true
@@ -327,9 +298,9 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
             let top=max(1,apps.map{$0.cpu}.max() ?? 1)
             for app in apps {
                 let name=NSTextField(labelWithString:app.name);name.font = .systemFont(ofSize:12,weight:.medium);name.textColor=Vital.text;name.lineBreakMode = .byTruncatingTail;name.toolTip=app.name
-                let bar=ShareBar();bar.fraction=app.cpu/top;bar.tint=Vital.heat
-                let cpu=NSTextField(labelWithString:String(format:"%.0f%%",app.cpu));cpu.font = .monospacedDigitSystemFont(ofSize:12,weight:.semibold);cpu.textColor=Vital.heat;cpu.alignment = .right
-                cpu.toolTip=L("Ortalama işlemci kullanımı, tek çekirdek ölçeğinde (100%'ü aşabilir).","Average CPU use, per-core scale (can exceed 100%).")
+                let bar=LevelBar();bar.fraction=app.cpu/top;bar.tint=Vital.heat
+                let cpu=NSTextField(labelWithString:pct(Health.share(app.cpu)));cpu.font = .monospacedDigitSystemFont(ofSize:12,weight:.semibold);cpu.textColor=Vital.heat;cpu.alignment = .right
+                cpu.toolTip=L("Bütün işlem gücüne oranla ortalama kullanım.","Average share of your Mac's total computing power.")
                 let row=NSStackView(views:[name,bar,cpu]);row.orientation = .horizontal;row.spacing=10;row.alignment = .centerY
                 NSLayoutConstraint.activate([name.widthAnchor.constraint(equalToConstant:160),cpu.widthAnchor.constraint(equalToConstant:52),bar.heightAnchor.constraint(equalToConstant:5),row.widthAnchor.constraint(equalToConstant:Self.contentWidth-28)])
                 row.setAccessibilityElement(true);row.setAccessibilityLabel("\(app.name), "+L("ortalama","average")+" \(cpu.stringValue) "+L("işlemci","CPU"))

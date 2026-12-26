@@ -6,7 +6,7 @@ _ = NSApplication.shared
 func snapshot(_ view:NSView,dark:Bool,bg:NSColor?=nil)->NSBitmapImageRep {
     let host=NSView(frame:NSRect(origin:.zero,size:view.frame.size));host.wantsLayer=true
     host.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
-    host.layer?.backgroundColor=(bg ?? (dark ? NSColor(white:0.17,alpha:1):NSColor(white:0.96,alpha:1))).cgColor
+    host.layer?.backgroundColor=(bg ?? .clear).cgColor
     host.layer?.cornerRadius=14
     view.frame=host.bounds;host.addSubview(view);host.layoutSubtreeIfNeeded()
     let rep=hires(host);view.removeFromSuperview();return rep
@@ -16,14 +16,13 @@ func hires(_ v:NSView)->NSBitmapImageRep {
     rep.size=v.bounds.size;v.cacheDisplay(in:v.bounds,to:rep);return rep
 }
 func panelRep(_ vc:NSViewController,dark:Bool)->NSBitmapImageRep {
-    let v=vc.view;v.appearance=NSAppearance(named:dark ? .darkAqua:.aqua);v.frame=NSRect(origin:.zero,size:vc.preferredContentSize);return snapshot(v,dark:dark)
+    let v=vc.view;(v as? FillView)?.radius=14;v.appearance=NSAppearance(named:dark ? .darkAqua:.aqua);v.frame=NSRect(origin:.zero,size:vc.preferredContentSize);return snapshot(v,dark:dark)
 }
 func windowRep(_ w:NSWindow,dark:Bool)->NSBitmapImageRep {
     w.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
     let v=w.contentView!;v.wantsLayer=true;v.layoutSubtreeIfNeeded()
     v.appearance=w.appearance
-    v.effectiveAppearance.performAsCurrentDrawingAppearance{v.layer?.backgroundColor=NSColor.windowBackgroundColor.cgColor}
-    v.layer?.cornerRadius=14
+    if let fill=v as? FillView {fill.radius=14}
     let rep=hires(v)
     // Pencere düğmeleri: başlık şeridi boş görünmesin.
     NSGraphicsContext.saveGraphicsState();NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:rep)
@@ -66,12 +65,12 @@ func drawMenuBar(highlight:Int?) {
     }
 }
 var systemX:CGFloat=0,networkX:CGFloat=0
-let systemMeterShot:MenuMeter={let m=MenuMeter();m.metric="38%";m.level=38;return m}()
-let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=pairTraffic(4_600_000,96_000);return m}()
+let systemMeterShot:MenuMeter={let m=MenuMeter();m.items=[.init(kind:.cpu,value:38)];return m}()
+let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=localNumber(pairTraffic(4_600_000,96_000));return m}()
 func background() {
     let rect=NSRect(x:0,y:0,width:W,height:H)
     NSGradient(colors:[NSColor(srgbRed:0.075,green:0.105,blue:0.155,alpha:1),NSColor(srgbRed:0.02,green:0.027,blue:0.045,alpha:1)])!.draw(in:rect,angle:-90)
-    for (c,center,r) in [(Vital.cpu,NSPoint(x:420,y:260),1300.0),(Vital.memory,NSPoint(x:2500,y:1400),1400.0)] {
+    for (c,center,r) in [(Vital.markStart,NSPoint(x:420,y:260),1300.0),(Vital.markEnd,NSPoint(x:2500,y:1400),1400.0)] {
         NSGradient(colors:[c.withAlphaComponent(0.16),c.withAlphaComponent(0)])!.draw(fromCenter:center,radius:0,toCenter:center,radius:CGFloat(r),options:[])
     }
     NSColor(white:1,alpha:0.028).setFill()
@@ -132,7 +131,21 @@ func compose(_ name:String,title:String,subtitle:String,images:[NSBitmapImageRep
     NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"\(out)/\(name).png"))
 }
-let base=Snapshot(cpu:38,gpu:21,memoryValid:true,ramUsed:15.4*1073741824,ramTotal:24*1073741824,compressed:2.1*1073741824,swap:0.1*1073741824,pressure:1,temperature:nil,fans:[],diskFree:644.2*1073741824,download:4_600_000,upload:96_000,today:Traffic(received:3_400_000_000,sent:212_000_000),week:Traffic(received:18_900_000_000,sent:1_240_000_000),cpuUser:27,cpuSystem:11,sensors:false,liveApps:[AppLoad(name:"Xcode",cpu:142),AppLoad(name:"Safari",cpu:31),AppLoad(name:"Music",cpu:9)],storageError:nil,date:Date(),month:Traffic(received:42_000_000_000,sent:3_100_000_000),total:Traffic(received:188_000_000_000,sent:52_000_000_000),since:"2026-11-07")
+// Örnek değerler kullanıcının kayıtlı ayarlarından etkilenmesin.
+Prefs.store=UserDefaults(suiteName:"nabiz-shots")!;UserDefaults.standard.removePersistentDomain(forName:"nabiz-shots")
+Prefs.prepare(existingData:false)
+let viewsOnly=CommandLine.arguments.contains("--views")
+if !viewsOnly {Prefs.networkMode=1;Prefs.menuItems=[.cpu]}
+// Yüzdeler bütün Mac'e oranla; örnek simgeler diskteki uygulamalardan.
+func sampleApps(_ a:Double,_ b:Double,_ c:Double)->[AppLoad] {
+    let cores=Double(ProcessInfo.processInfo.activeProcessorCount)
+    return zip(["Xcode","Safari","Music"],[a,b,c]).map{AppLoad(name:$0,cpu:$1*cores)}
+}
+AppsView.iconSource={name in
+    let id=["Xcode":"com.apple.dt.Xcode","Safari":"com.apple.Safari","Music":"com.apple.Music"][name] ?? ""
+    return NSWorkspace.shared.urlForApplication(withBundleIdentifier:id).map{NSWorkspace.shared.icon(forFile:$0.path)}
+}
+let base=Snapshot(cpu:38,gpu:21,memoryValid:true,ramUsed:15.4*1073741824,ramTotal:24*1073741824,compressed:2.1*1073741824,swap:0.1*1073741824,pressure:1,temperature:nil,fans:[],diskFree:644.2*1073741824,download:4_600_000,upload:96_000,today:Traffic(received:3_400_000_000,sent:212_000_000),week:Traffic(received:18_900_000_000,sent:1_240_000_000),cpuUser:27,cpuSystem:11,sensors:false,liveApps:sampleApps(18,6,2),storageError:nil,date:Date(),month:Traffic(received:42_000_000_000,sent:3_100_000_000),total:Traffic(received:188_000_000_000,sent:52_000_000_000),since:"2026-11-07",diskTotal:994*1_000_000_000)
 var traces=Traces()
 for i in 0..<60 {
     let w=sin(Double(i)/5)*0.5+0.5,n=Double((i*37)%11)/11
@@ -144,6 +157,27 @@ let s=base
 func rep2x(_ make:()->NSBitmapImageRep)->NSBitmapImageRep { make() } // ekran 2x olduğundan cacheDisplay zaten 2x üretir
 let sys=SystemPanel();_ = sys.view;sys.update(s,traces:traces)
 let net=NetworkPanel();_ = net.view;net.update(s,traces:traces)
+if viewsOnly {
+    // Yalnız görünümler: seçili yön (--look), açık ve koyu, ayrı PNG'ler.
+    Prefs.networkMode=1
+    var busyTraces=traces;for i in 0..<20 {var t=base;t.cpu=Double(88+(i*7)%9);busyTraces.add(t)}
+    var hot=base;hot.cpu=94;hot.liveApps=sampleApps(71,9,2)
+    for (mode,dark) in [("light",false),("dark",true)] {
+        NSApp.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+        func save(_ rep:NSBitmapImageRep,_ name:String){try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"\(out)/\(Look.current.rawValue)-\(name)-\(mode).png"))}
+        func panel<P:BasePanel>(_ p:P,_ update:(P)->Void)->NSBitmapImageRep {update(p);return panelRep(p,dark:dark)}
+        save(panel(SystemPanel()){$0.update(base,traces:traces)},"system")
+        save(panel(SystemPanel()){$0.update(hot,traces:busyTraces)},"busy")
+        save(panel(NetworkPanel()){$0.update(base,traces:traces)},"network")
+        save(windowRep(SettingsController().window!,dark:dark),"settings")
+        save(windowRep(WelcomeController().window!,dark:dark),"welcome")
+        Prefs.panelDetails=true
+        save(panel(SystemPanel()){$0.update(base,traces:traces)},"details")
+        Prefs.panelDetails=false
+    }
+    UserDefaults.standard.removePersistentDomain(forName:"nabiz-shots")
+    exit(0)
+}
 let settings=SettingsController()
 var hist=HistorySummary();hist.hourly=true;hist.minutes=600
 let cal=Calendar.current;let dayStart=cal.startOfDay(for:Date())
@@ -161,4 +195,5 @@ compose("03",title:L("İki öğe, iki panel","Two items, two panels"),subtitle:L
 compose("04",title:L("Mac'iniz ne zaman zorlandı?","When did your Mac work hardest?"),subtitle:L("İsteğe bağlı 14 günlük geçmiş, yalnız bu Mac'te saklanır.","Optional 14-day history, stored only on this Mac."),images:[windowRep(history.window!,dark:true)])
 compose("05",title:L("Sade ve sizin için ayarlı","Simple, and set up your way"),subtitle:L("Gösterge, uyarı ve yenileme. Veri toplanmaz.","Display, alerts and refresh. No data collection."),images:[windowRep(settings.window!,dark:true)])
 compose("hero",title:"",subtitle:"",images:[panelRep(sys,dark:true),panelRep(net,dark:true)],layout:.bare,menuHighlight:0)
+UserDefaults.standard.removePersistentDomain(forName:"nabiz-shots")
 print("ok")

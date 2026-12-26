@@ -32,7 +32,7 @@ trap 'rm -rf "$work"' EXIT
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 "$source_dir/Icon.swift" -framework AppKit -o "$work/Icon"
 "$work/Icon" "$work/Nabiz.iconset"
 iconutil -c icns "$work/Nabiz.iconset" -o "$app_path/Contents/Resources/Nabiz.icns"
-sources=(main.swift MenuMeter.swift Panels.swift Settings.swift Ledger.swift History.swift Tests.swift Sandbox.swift Import.swift)
+sources=(main.swift MenuMeter.swift Theme.swift Health.swift Panels.swift Settings.swift Welcome.swift Ledger.swift History.swift Tests.swift HealthTests.swift Sandbox.swift Import.swift)
 slices=()
 for arch in $architectures; do
   xcrun clang -O2 -Wall -Wextra -target $arch-apple-macosx13.0 -c "$source_dir/Metrics.c" -o "$work/Metrics-$arch.o"

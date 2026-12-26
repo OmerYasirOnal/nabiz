@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 
 func runSelfTests() throws {
+    runHealthTests()
     var addresses:UnsafeMutablePointer<ifaddrs>?
     if getifaddrs(&addresses)==0 {
         defer {freeifaddrs(addresses)}

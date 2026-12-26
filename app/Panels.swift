@@ -1,25 +1,8 @@
 import AppKit
-import QuartzCore
+import UniformTypeIdentifiers
 
-// Nabız 1.6 panelleri: "yaşam belirtileri monitörü". Paneller her zaman koyu, ince ızgaralı bir monitör
-// ekranıdır; her ölçü kendi parlayan rengi ve canlı iz çizgisiyle gösterilir.
-
-enum Vital {
-    static let cpu=NSColor(srgbRed:0.24,green:0.96,blue:0.63,alpha:1)
-    static let memory=NSColor(srgbRed:0.30,green:0.79,blue:1.00,alpha:1)
-    static let gpu=NSColor(srgbRed:0.72,green:0.55,blue:1.00,alpha:1)
-    static let heat=NSColor(srgbRed:1.00,green:0.71,blue:0.28,alpha:1)
-    static let down=NSColor(srgbRed:0.30,green:0.79,blue:1.00,alpha:1)
-    static let up=NSColor(srgbRed:1.00,green:0.48,blue:0.35,alpha:1)
-    static let alert=NSColor(srgbRed:1.00,green:0.36,blue:0.30,alpha:1)
-    static let text=NSColor(white:0.96,alpha:1)
-    static let dim=NSColor(white:1,alpha:0.58)
-    static let faint=NSColor(white:1,alpha:0.34)
-    static let surface=NSColor(white:1,alpha:0.045)
-    static let line=NSColor(white:1,alpha:0.08)
-    /// Seçili bölüm (segmented) rengi: pencere etkin olmasa da seçim okunur.
-    static let accent=NSColor(srgbRed:0.16,green:0.47,blue:0.86,alpha:1)
-}
+// Paneller: önce "Mac'im iyi mi" cevabı, sonra seçili ölçüler, istenirse teknik ayrıntılar.
+// Bilgi üç görsel yönde de aynıdır (Theme.swift, Look); yalnız yerleşim değişir.
 
 /// Panellerin ortak eylemleri. AppDelegate bağlar; paneller yalnız gösterir.
 struct PanelActions {
@@ -58,531 +41,510 @@ struct Traces {
     mutating func clear(){cpu.clear();memory.clear();gpu.clear();heat.clear();down.clear();up.clear()}
 }
 
-/// Koyu monitör zemini: hafif dikey geçiş + ince ızgara.
-final class MonitorBackground: NSView {
-    override var isFlipped:Bool {true}
-    override func draw(_ dirtyRect:NSRect) {
-        NSGradient(colors:[NSColor(srgbRed:0.075,green:0.09,blue:0.12,alpha:1),NSColor(srgbRed:0.035,green:0.04,blue:0.055,alpha:1)])!.draw(in:bounds,angle:90)
-        let grid=NSBezierPath();let step:CGFloat=18
-        var x=step;while x<bounds.width {grid.move(to:NSPoint(x:x,y:0));grid.line(to:NSPoint(x:x,y:bounds.height));x+=step}
-        var y=step;while y<bounds.height {grid.move(to:NSPoint(x:0,y:y));grid.line(to:NSPoint(x:bounds.width,y:y));y+=step}
-        NSColor(white:1,alpha:0.022).setStroke();grid.lineWidth=1;grid.stroke()
-    }
-}
+// MARK: Panel başlığı
 
-/// Canlı iz: parlayan çizgi ve altında solan dolgu. `mirror` verilirse ikinci seri eksenin altına çizilir.
-final class TraceView: NSView {
-    var values:[Double]=[] {didSet{needsDisplay=true}}
-    var mirror:[Double]?=nil {didSet{needsDisplay=true}}
-    var color:NSColor=Vital.cpu {didSet{needsDisplay=true}}
-    var mirrorColor:NSColor=Vital.up
-    /// Sabit üst sınır (yüzdeler için 100). nil ise görünen en yüksek değere göre ölçeklenir.
-    var ceiling:Double?=100
-    var floorValue:Double=1
-    var grid=false
-    var lineWidth:CGFloat=1.6
-    override var isFlipped:Bool {false}
-    override func draw(_ dirtyRect:NSRect) {
-        let rect=bounds.insetBy(dx:0,dy:3)
-        if grid {
-            let path=NSBezierPath()
-            for i in 1..<4 {let y=rect.minY+rect.height*CGFloat(i)/4;path.move(to:NSPoint(x:rect.minX,y:y));path.line(to:NSPoint(x:rect.maxX,y:y))}
-            NSColor(white:1,alpha:0.05).setStroke();path.lineWidth=1;path.stroke()
-        }
-        if let mirror {
-            let mid=rect.midY
-            NSColor(white:1,alpha:0.14).setStroke();let axis=NSBezierPath();axis.move(to:NSPoint(x:rect.minX,y:mid));axis.line(to:NSPoint(x:rect.maxX,y:mid));axis.lineWidth=1;axis.stroke()
-            plot(values,in:NSRect(x:rect.minX,y:mid+1,width:rect.width,height:rect.height/2-1),color:color,flip:false)
-            plot(mirror,in:NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height/2-1),color:mirrorColor,flip:true)
-        } else {
-            plot(values,in:rect,color:color,flip:false)
-        }
-    }
-    private func plot(_ data:[Double],in rect:NSRect,color:NSColor,flip:Bool) {
-        guard data.count>1 else {return}
-        let top=ceiling ?? Swift.max(floorValue,(data.max() ?? 0)*1.15)
-        let step=rect.width/CGFloat(Series.capacity-1)
-        let start=rect.maxX-step*CGFloat(data.count-1)
-        func point(_ i:Int)->NSPoint {
-            let f=CGFloat(Swift.min(1,Swift.max(0,data[i]/top)))
-            return NSPoint(x:start+step*CGFloat(i),y:flip ? rect.maxY-rect.height*f:rect.minY+rect.height*f)
-        }
-        let line=NSBezierPath();line.move(to:point(0))
-        for i in 1..<data.count {
-            let a=point(i-1),b=point(i),mid=(a.x+b.x)/2
-            line.curve(to:b,controlPoint1:NSPoint(x:mid,y:a.y),controlPoint2:NSPoint(x:mid,y:b.y))
-        }
-        let area=line.copy() as! NSBezierPath
-        let base=flip ? rect.maxY:rect.minY
-        area.line(to:NSPoint(x:rect.maxX,y:base));area.line(to:NSPoint(x:start,y:base));area.close()
-        NSGraphicsContext.saveGraphicsState();area.addClip()
-        NSGradient(colors:[color.withAlphaComponent(0.0),color.withAlphaComponent(0.32)])!.draw(in:rect,angle:flip ? -90:90)
-        NSGraphicsContext.restoreGraphicsState()
-        NSGraphicsContext.saveGraphicsState()
-        let glow=NSShadow();glow.shadowColor=color.withAlphaComponent(0.85);glow.shadowBlurRadius=6;glow.set()
-        color.setStroke();line.lineWidth=lineWidth;line.lineCapStyle = .round;line.lineJoinStyle = .round;line.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-        let last=point(data.count-1)
-        NSGraphicsContext.saveGraphicsState()
-        let dotGlow=NSShadow();dotGlow.shadowColor=color;dotGlow.shadowBlurRadius=8;dotGlow.set()
-        color.setFill();NSBezierPath(ovalIn:NSRect(x:last.x-2.5,y:last.y-2.5,width:5,height:5)).fill()
-        NSGraphicsContext.restoreGraphicsState()
-    }
-}
-
-func glowLabel(_ text:String,size:CGFloat,weight:NSFont.Weight = .semibold,color:NSColor=Vital.text,mono:Bool=true)->NSTextField {
-    let label=NSTextField(labelWithString:text)
-    label.font=mono ? .monospacedDigitSystemFont(ofSize:size,weight:weight):.systemFont(ofSize:size,weight:weight)
-    label.textColor=color;label.wantsLayer=true
-    label.layer?.shadowColor=color.cgColor;label.layer?.shadowRadius=size>20 ? 10:5;label.layer?.shadowOpacity=0.45;label.layer?.shadowOffset = .zero
-    return label
-}
-func setGlow(_ label:NSTextField,_ color:NSColor){label.textColor=color;label.layer?.shadowColor=color.cgColor}
-func caps(_ text:String,color:NSColor=Vital.dim)->NSTextField {
-    let label=NSTextField(labelWithString:text)
-    label.attributedStringValue=NSAttributedString(string:text,attributes:[.kern:1.1,.font:NSFont.systemFont(ofSize:9.5,weight:.bold),.foregroundColor:color])
-    // Harf aralığı ölçülen genişliği biraz aşar; son kelime alt satıra kaymasın.
-    label.cell?.wraps=false;label.lineBreakMode = .byClipping;label.maximumNumberOfLines=1
-    label.widthAnchor.constraint(greaterThanOrEqualToConstant:ceil(label.intrinsicContentSize.width+2)).isActive=true
-    return label
-}
-
-/// Yuvarlatılmış yarı saydam yüzey.
-final class Surface: NSView {
-    init(radius:CGFloat=12){super.init(frame:.zero);wantsLayer=true;translatesAutoresizingMaskIntoConstraints=false
-        layer?.cornerRadius=radius;layer?.backgroundColor=Vital.surface.cgColor;layer?.borderWidth=1;layer?.borderColor=Vital.line.cgColor}
-    required init?(coder:NSCoder){fatalError()}
-}
-
-/// Küçük ölçü kutusu: renkli başlık, parlayan değer, alt metin ve mini iz.
-final class VitalTile: NSView {
-    let title:NSTextField
-    let value:NSTextField
-    let detail=NSTextField(labelWithString:"")
-    let trace=TraceView()
-    private(set) var color:NSColor
-    init(_ name:String,color:NSColor,width:CGFloat) {
-        self.color=color
-        title=caps(name,color:color.withAlphaComponent(0.9))
-        value=glowLabel("—",size:22,color:color)
-        super.init(frame:.zero)
+/// Durum cümlesi, nedeni ve varsa tek eylem. `.color` yönünde renk alanıdır.
+final class StatusHeader: FillView {
+    private let look=Look.current
+    private let icon=NSImageView()
+    private let title:NSTextField
+    private let detail:NSTextField
+    private var button:PillButton!
+    private var action:HealthAction?
+    private let onField=Look.current == .color
+    /// Renk alanının altındaki isteğe bağlı içerik (iz, hızlar).
+    init(extra:NSView?=nil,extraBleeds:Bool=false) {
+        let ink:NSColor=Look.current == .color ? .white:Vital.text
+        title=label("",look.font(look == .color ? 23:look == .plain ? 16:15,look == .color ? .bold:.semibold),ink,wraps:true)
+        detail=label("",look.font(look == .color ? 13:12.5),onField ? .white:Vital.dim,wraps:true)
+        super.init(.clear)
         translatesAutoresizingMaskIntoConstraints=false
-        let surface=Surface();addSubview(surface)
-        detail.font = .systemFont(ofSize:10);detail.textColor=Vital.dim;detail.lineBreakMode = .byTruncatingTail
-        trace.color=color;trace.lineWidth=1.3;trace.translatesAutoresizingMaskIntoConstraints=false
-        let stack=NSStackView(views:[title,value,detail,trace]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=3
-        stack.setCustomSpacing(6,after:detail)
-        stack.translatesAutoresizingMaskIntoConstraints=false;addSubview(stack)
-        NSLayoutConstraint.activate([
-            surface.leadingAnchor.constraint(equalTo:leadingAnchor),surface.trailingAnchor.constraint(equalTo:trailingAnchor),surface.topAnchor.constraint(equalTo:topAnchor),surface.bottomAnchor.constraint(equalTo:bottomAnchor),
-            widthAnchor.constraint(equalToConstant:width),
-            stack.leadingAnchor.constraint(equalTo:leadingAnchor,constant:10),stack.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-10),
-            stack.topAnchor.constraint(equalTo:topAnchor,constant:9),stack.bottomAnchor.constraint(equalTo:bottomAnchor,constant:-8),
-            trace.heightAnchor.constraint(equalToConstant:22),trace.widthAnchor.constraint(equalToConstant:width-20),
-            detail.widthAnchor.constraint(lessThanOrEqualToConstant:width-20)])
-        setAccessibilityElement(true);setAccessibilityRole(.group);setAccessibilityLabel(name)
+        button=PillButton(title:" ",tip:"",kind:onField ? .onField:.normal,target:self,action:#selector(actionTapped))
+        let inset=look.inset,width=BasePanel.width
+        let textWidth=look == .plain ? width-42:look == .strip ? width-18:width
+        for field in [title,detail] {field.preferredMaxLayoutWidth=textWidth;field.size(width:textWidth)}
+        let texts=vstack([title,detail,button],spacing:look == .color ? 4:3);texts.setCustomSpacing(10,after:detail)
+        icon.setAccessibilityElement(false);icon.size(width:look == .plain ? 32:10,height:look == .plain ? 32:20)
+        icon.imageScaling = .scaleNone
+        let row=look == .color ? hstack([texts]):hstack([icon,texts],spacing:look == .plain ? 10:8,align:.top)
+        row.translatesAutoresizingMaskIntoConstraints=false;addSubview(row)
+        var constraints=[row.leadingAnchor.constraint(equalTo:leadingAnchor,constant:inset),row.topAnchor.constraint(equalTo:topAnchor,constant:look == .color ? 20:16)]
+        if let extra {
+            extra.translatesAutoresizingMaskIntoConstraints=false;addSubview(extra)
+            let x=extraBleeds ? 0:inset
+            constraints+=[extra.topAnchor.constraint(equalTo:row.bottomAnchor,constant:14),extra.leadingAnchor.constraint(equalTo:leadingAnchor,constant:x),extra.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-x),extra.bottomAnchor.constraint(equalTo:bottomAnchor,constant:extraBleeds ? 0:-18)]
+        } else {constraints.append(row.bottomAnchor.constraint(equalTo:bottomAnchor,constant:look == .color ? -20:-2))}
+        NSLayoutConstraint.activate(constraints)
     }
     required init?(coder:NSCoder){fatalError()}
-    func set(_ text:String,_ sub:String,trace data:[Double],ceiling:Double?=100,color override:NSColor?=nil) {
-        let tint=override ?? color
-        value.stringValue=text;setGlow(value,tint);detail.stringValue=sub
-        trace.color=tint;trace.ceiling=ceiling;trace.values=data
-        setAccessibilityValue("\(text), \(sub)")
+    func set(_ verdict:Verdict,symbol:String?=nil,tint:NSColor?=nil,field:NSColor?=nil) {
+        title.stringValue=verdict.headline;detail.stringValue=verdict.detail
+        let color=tint ?? look.palette.status(verdict.severity)
+        switch look {
+        case .plain:
+            icon.image=symbolImage(symbol ?? (verdict.severity == .calm ? "checkmark.circle.fill":verdict.severity == .busy ? "gauge.with.dots.needle.67percent":"exclamationmark.triangle.fill"),26,.regular);icon.contentTintColor=color
+        case .strip: icon.image=symbolImage("circle.fill",9);icon.contentTintColor=color
+        case .color: fill=field ?? look.palette.field(verdict.severity)
+        }
+        action=verdict.action;button.show(action != nil)
+        if let action {button.setTitle(action == .storage ? L("Depolama ayarlarını aç","Open Storage settings"):L("Etkinlik Monitörü'nü aç","Open Activity Monitor"));button.toolTip=nil}
+    }
+    @objc private func actionTapped(){if let action {runHealthAction(action)}}
+}
+func runHealthAction(_ action:HealthAction) {
+    switch action {
+    case .activityMonitor: if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.ActivityMonitor") {NSWorkspace.shared.open(url)}
+    case .storage: if let url=URL(string:"x-apple.systempreferences:com.apple.settings.Storage") {NSWorkspace.shared.open(url)}
     }
 }
 
-/// Başlıktaki canlı göstergesi: yanıp sönen nokta + durum.
-final class LiveBadge: NSView {
-    private let dot=NSView(),label=NSTextField(labelWithString:"")
+// MARK: Ölçü görünümleri (yön başına bir yerleşim)
+
+final class MetricView: NSView {
+    let metric:Metric
+    private let look=Look.current
+    private let value:NSTextField,word:NSTextField
+    private let bar=LevelBar(),trace=TraceView()
+    init(_ metric:Metric) {
+        self.metric=metric
+        value=label("—",look.digits(look == .plain ? 14:look == .color ? 25:15,look == .color ? .bold:look == .plain ? .semibold:.medium))
+        word=label("",look.font(look == .color ? 12.5:11.5),Vital.dim)
+        super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
+        let title=label(metric.title,look.font(13,look == .color ? .semibold:.medium))
+        for text in [title,value] {text.setContentCompressionResistancePriority(.required,for:.horizontal)}
+        toolTip=metric.explanation
+        switch look {
+        case .plain:
+            value.alignment = .right
+            let row=hstack([symbolView(metric.symbol,15),vstack([title,word],spacing:1),spacer(),bar.size(width:64,height:5),value.size(width:70)],spacing:10)
+            embed(row,12,0);size(width:BasePanel.width,height:47)
+        case .color:
+            let card=Surface();embed(card)
+            let stack=vstack([hstack([title,spacer(),symbolView(metric.symbol,14,Vital.faint,box:18)]),value,word,bar.size(height:7)],spacing:2)
+            stack.setCustomSpacing(10,after:word);embed(stack,14,13)
+            for row in [stack.arrangedSubviews[0],bar] {row.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true}
+        case .strip:
+            value.alignment = .right
+            let middle:NSView=metric == .disk ? bar:trace
+            trace.ticks=3;trace.fillAlpha=0.10;trace.lineWidth=1.25
+            let texts=vstack([title,word],spacing:1).size(width:88)
+            for view in [hairline(),texts,middle,value] {view.translatesAutoresizingMaskIntoConstraints=false;addSubview(view)}
+            let line=subviews[0]
+            NSLayoutConstraint.activate([line.leadingAnchor.constraint(equalTo:leadingAnchor),line.trailingAnchor.constraint(equalTo:trailingAnchor),line.topAnchor.constraint(equalTo:topAnchor),
+                texts.leadingAnchor.constraint(equalTo:leadingAnchor),texts.centerYAnchor.constraint(equalTo:centerYAnchor),
+                middle.leadingAnchor.constraint(equalTo:leadingAnchor,constant:Self.stripStart),middle.widthAnchor.constraint(equalToConstant:Self.stripWidth),middle.centerYAnchor.constraint(equalTo:centerYAnchor),middle.heightAnchor.constraint(equalToConstant:metric == .disk ? 5:46),
+                value.trailingAnchor.constraint(equalTo:trailingAnchor),value.centerYAnchor.constraint(equalTo:centerYAnchor)])
+            size(width:BasePanel.width,height:46)
+        }
+        setAccessibilityElement(true);setAccessibilityRole(.staticText);setAccessibilityLabel(metric.title);setAccessibilityHelp(metric.explanation);setAccessibilityChildren([])
+    }
+    static let stripStart:CGFloat=96,stripWidth:CGFloat=154
+    required init?(coder:NSCoder){fatalError()}
+    func set(_ r:Reading) {
+        let tint=look.palette.status(r.severity)
+        if look == .strip {value.font=r.metric == .heat && r.value.first?.isLetter==true ? look.font(14,.medium):look.digits(15)}
+        value.stringValue=r.value;value.textColor=r.severity == .calm ? Vital.text:tint
+        word.stringValue=r.word
+        bar.fraction=r.fraction;bar.tint=tint;bar.isHidden=look == .plain && r.fraction==nil
+        if look == .strip {trace.color=tint;trace.ceiling=r.metric == .heat ? 105:100;trace.values=r.trace}
+        setAccessibilityValue("\(r.value), \(r.word)")
+    }
+}
+
+/// Uygulama satırları: simge, ad, bütün Mac'e oranı.
+final class AppsView: NSView {
+    private let look=Look.current
+    private struct Row {let view:NSView,icon:NSImageView,name:NSTextField,bar:LevelBar,value:NSTextField}
+    private var rows:[Row]=[]
+    private let message=label("",Look.current.font(12.5),Vital.dim)
+    private var icons:[String:NSImage]=[:]
+    /// Çalışan uygulamanın simgesi. Mağaza görselleri örnek adlar için değiştirir.
+    static var iconSource:(String)->NSImage? = { name in
+        let web=name==Health.friendlyName("com.apple.WebKit")
+        return NSWorkspace.shared.runningApplications.first{web ? $0.bundleIdentifier=="com.apple.Safari":$0.localizedName==name || $0.executableURL?.lastPathComponent==name}?.icon
+    }
     init() {
         super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
-        setContentHuggingPriority(.required,for:.horizontal)
-        wantsLayer=true;layer?.cornerRadius=10;layer?.backgroundColor=NSColor(white:1,alpha:0.06).cgColor
-        dot.wantsLayer=true;dot.layer?.cornerRadius=3;dot.translatesAutoresizingMaskIntoConstraints=false
-        label.translatesAutoresizingMaskIntoConstraints=false;label.setContentHuggingPriority(.required,for:.horizontal)
-        addSubview(dot);addSubview(label)
-        NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant:20),dot.widthAnchor.constraint(equalToConstant:6),dot.heightAnchor.constraint(equalToConstant:6),
-            dot.leadingAnchor.constraint(equalTo:leadingAnchor,constant:8),dot.centerYAnchor.constraint(equalTo:centerYAnchor),
-            label.leadingAnchor.constraint(equalTo:dot.trailingAnchor,constant:6),label.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-9),label.centerYAnchor.constraint(equalTo:centerYAnchor)])
+        let width=BasePanel.width-(look == .strip ? 0:24)
+        let title=caption(L("En çok çalışan uygulamalar","Busiest apps"),color:Vital.dim)
+        title.toolTip=L("Son birkaç saniyede bütün işlem gücünün ne kadarını kullandıkları. Yalnız sizin uygulamalarınız; kaydedilmez.","How much of your Mac's total computing power they used in the last few seconds. Your apps only; not saved.")
+        rows=(0..<3).map{_ in
+            let icon=NSImageView().size(width:18,height:18);icon.imageScaling = .scaleProportionallyUpOrDown;icon.setAccessibilityElement(false);icon.contentTintColor=Vital.faint
+            let name=label("",look.font(13)),value=label("",look.digits(12.5,.medium),Vital.text);value.alignment = .right
+            name.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let bar=LevelBar().size(width:64,height:look == .color ? 7:5)
+            let line=hstack([icon,name,spacer(),bar,value.size(width:42)]).size(width:width,height:24)
+            line.setAccessibilityElement(true);line.setAccessibilityRole(.staticText);line.setAccessibilityChildren([])
+            return Row(view:line,icon:icon,name:name,bar:bar,value:value)
+        }
+        let box=vstack([message.size(height:24)]+rows.map{$0.view},spacing:2)
+        // Satır sayısı değişince panel zıplamasın.
+        box.size(width:width,height:76)
+        let stack=vstack([title,box],spacing:5)
+        if look == .strip {
+            embed(vstack([hairline(width:BasePanel.width),stack],spacing:11))
+        } else {let card=Surface();embed(card);embed(stack,12,11);widthAnchor.constraint(equalToConstant:BasePanel.width).isActive=true}
     }
     required init?(coder:NSCoder){fatalError()}
-    override var intrinsicContentSize:NSSize {NSSize(width:ceil(label.intrinsicContentSize.width)+31,height:20)}
-    func set(_ text:String,color:NSColor,pulse:Bool,tip:String) {
-        defer {invalidateIntrinsicContentSize()}
-        label.attributedStringValue=NSAttributedString(string:text,attributes:[.kern:1.0,.font:NSFont.systemFont(ofSize:9.5,weight:.bold),.foregroundColor:color])
-        dot.layer?.backgroundColor=color.cgColor;dot.layer?.shadowColor=color.cgColor;dot.layer?.shadowRadius=4;dot.layer?.shadowOpacity=0.9;dot.layer?.shadowOffset = .zero
-        toolTip=tip
-        if pulse {
-            if dot.layer?.animation(forKey:"pulse")==nil {
-                let a=CABasicAnimation(keyPath:"opacity");a.fromValue=1;a.toValue=0.25;a.duration=0.9;a.autoreverses=true;a.repeatCount = .infinity
-                a.timingFunction=CAMediaTimingFunction(name:.easeInEaseOut);dot.layer?.add(a,forKey:"pulse")
-            }
-        } else {dot.layer?.removeAnimation(forKey:"pulse")}
+    func set(_ apps:[AppLoad]?) {
+        let shown=apps ?? []
+        message.isHidden = !shown.isEmpty
+        message.stringValue=apps==nil ? L("Ölçülüyor…","Measuring…"):L("Şu an belirgin bir yük yok.","Nothing is using much power right now.")
+        for (index,row) in rows.enumerated() {
+            guard index<shown.count else {row.view.isHidden=true;continue}
+            let app=shown[index],share=Health.share(app.cpu);row.view.isHidden=false
+            if row.name.stringValue != app.name {row.name.stringValue=app.name;row.icon.image=icon(app.name)}
+            row.value.stringValue=share<1 ? "<"+pct(1):pct(share);row.bar.fraction=share/100
+            row.view.setAccessibilityLabel("\(app.name), \(row.value.stringValue)")
+        }
+    }
+    private func icon(_ name:String)->NSImage? {
+        if let known=icons[name] {return known}
+        let image=Self.iconSource(name) ?? NSWorkspace.shared.icon(for:.applicationBundle)
+        if icons.count>24 {icons=[:]}
+        icons[name]=image;return image
     }
 }
 
-/// Monitör stilinde düğme: yarı saydam hap, üzerine gelince aydınlanır.
-final class PillButton: NSButton {
-    private var hovering=false {didSet{needsDisplay=true}}
-    init(title:String?=nil,symbol:String?=nil,tip:String,target:AnyObject?,action:Selector) {
-        super.init(frame:.zero)
-        self.target=target;self.action=action;isBordered=false;wantsLayer=true;translatesAutoresizingMaskIntoConstraints=false
-        toolTip=tip;setAccessibilityLabel(tip);contentTintColor=Vital.text
-        if let symbol {image=NSImage(systemSymbolName:symbol,accessibilityDescription:tip)?.withSymbolConfiguration(.init(pointSize:12,weight:.semibold));imagePosition = .imageOnly}
-        attributedTitle=NSAttributedString(string:title ?? "",attributes:[.font:NSFont.systemFont(ofSize:11.5,weight:.semibold),.foregroundColor:Vital.text])
-        heightAnchor.constraint(equalToConstant:28).isActive=true
-        widthAnchor.constraint(greaterThanOrEqualToConstant:title==nil ? 32:0).isActive=true
-        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self))
+/// Teknik terimler yalnız burada; her satırın ne demek olduğu altında yazar.
+final class DetailRows: NSView {
+    private let look=Look.current
+    private var rows:[String:(NSView,NSTextField)]=[:]
+    init(_ specs:[(String,String,String?)]) {
+        super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
+        let width=BasePanel.width-(look == .strip ? 0:24)
+        var views:[NSView]=[]
+        for (key,title,hint) in specs {
+            let value=label("—",look.digits(12.5,.medium));value.alignment = .right;value.setContentCompressionResistancePriority(.required,for:.horizontal)
+            let name=label(title,look.font(12.5));name.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let line=hstack([name,spacer(),value]).size(width:width)
+            let row:NSView
+            if let hint {let note=label(hint,look.font(11.5),Vital.faint,wraps:true);note.preferredMaxLayoutWidth=width;note.size(width:width);row=vstack([line,note],spacing:1)} else {row=line}
+            row.setAccessibilityElement(true);row.setAccessibilityRole(.staticText);row.setAccessibilityLabel(title);row.setAccessibilityChildren([])
+            if let hint {row.setAccessibilityHelp(hint)}
+            rows[key]=(row,value);views.append(row)
+        }
+        let stack=vstack(views,spacing:9)
+        if look == .strip {embed(vstack([hairline(width:BasePanel.width),stack],spacing:11))}
+        else {let card=Surface();embed(card);embed(stack,12,11);widthAnchor.constraint(equalToConstant:BasePanel.width).isActive=true}
     }
     required init?(coder:NSCoder){fatalError()}
-    override var wantsUpdateLayer:Bool {true}
-    override var intrinsicContentSize:NSSize { var s=super.intrinsicContentSize;s.width+=title.isEmpty ? 14:22;return s }
-    override func updateLayer(){layer?.cornerRadius=8;layer?.backgroundColor=NSColor(white:1,alpha:hovering ? 0.14:0.07).cgColor}
-    override func mouseEntered(with event:NSEvent){hovering=true}
-    override func mouseExited(with event:NSEvent){hovering=false}
-    func setSymbol(_ symbol:String,tip:String){image=NSImage(systemSymbolName:symbol,accessibilityDescription:tip)?.withSymbolConfiguration(.init(pointSize:12,weight:.semibold));toolTip=tip;setAccessibilityLabel(tip)}
+    func set(_ key:String,_ text:String?) {
+        guard let row=rows[key] else {return}
+        row.0.show(text != nil)
+        if let text {row.1.stringValue=text;row.0.setAccessibilityValue(text)}
+    }
 }
 
-/// Panellerde ortak iskelet: monitör zemini, başlık, canlı göstergesi, alt eylem çubuğu.
+// MARK: Ortak iskelet
+
 class BasePanel: NSViewController {
     static let width:CGFloat=336
+    static var fullWidth:CGFloat {width+Look.current.inset*2}
     var actions=PanelActions()
-    let content=NSStackView()
+    let look=Look.current
+    let content=vstack([],spacing:12)
     /// Yalnız kayıt hatası gibi önemli durumlarda görünür.
-    let footer=NSTextField(wrappingLabelWithString:"")
-    private let badge=LiveBadge()
+    private let problem=label("",Look.current.font(12),Vital.alert,wraps:true)
     private var pauseButton:PillButton?
-    private var paused=false
-    private var lastDate:Date?
-    private let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+    private var detailsButton:PillButton?
+    private(set) var paused=false
+    private var ready=false
+    private var headerView:NSView?
+    private var headerGap:CGFloat {look == .color ? 16:14}
+    private static let bottomInset:CGFloat=12
 
-    func makeView(title:String,subtitle:String) {
-        let background=MonitorBackground();view=background
-        background.appearance=NSAppearance(named:.darkAqua)
-        let mark=NSImageView(image:NabizMark.image(size:24));mark.translatesAutoresizingMaskIntoConstraints=false
-        NSLayoutConstraint.activate([mark.widthAnchor.constraint(equalToConstant:24),mark.heightAnchor.constraint(equalToConstant:24)])
-        let name=NSTextField(labelWithString:title);name.font = .systemFont(ofSize:15,weight:.bold);name.textColor=Vital.text
-        let sub=NSTextField(labelWithString:subtitle);sub.font = .systemFont(ofSize:10.5,weight:.medium);sub.textColor=Vital.faint
-        let titles=NSStackView(views:[name,sub]);titles.orientation = .vertical;titles.alignment = .leading;titles.spacing=0
-        let heading=NSStackView(views:[mark,titles,NSView(),badge]);heading.orientation = .horizontal;heading.spacing=9;heading.alignment = .centerY
-        heading.widthAnchor.constraint(equalToConstant:Self.width).isActive=true
-        content.orientation = .vertical;content.alignment = .leading;content.spacing=10
-        content.addArrangedSubview(heading);content.setCustomSpacing(14,after:heading)
-        view.addSubview(content);content.translatesAutoresizingMaskIntoConstraints=false
-        NSLayoutConstraint.activate([content.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:16),content.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-16),content.topAnchor.constraint(equalTo:view.topAnchor,constant:16),content.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-14)])
-        setLive(nil)
+    func makeView(header:NSView) {
+        view=FillView(Vital.background);headerView=header
+        view.addSubview(header);view.addSubview(content);content.translatesAutoresizingMaskIntoConstraints=false
+        NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant:Self.fullWidth),
+            header.topAnchor.constraint(equalTo:view.topAnchor),header.leadingAnchor.constraint(equalTo:view.leadingAnchor),header.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            content.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:look.inset),content.topAnchor.constraint(equalTo:header.bottomAnchor,constant:headerGap),
+            content.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-Self.bottomInset)])
     }
-    func row(_ label:String,tip:String?=nil,dot:NSColor?=nil)->(NSView,NSTextField) {
-        let title=NSTextField(labelWithString:label);title.font = .systemFont(ofSize:11.5);title.textColor=Vital.dim;title.lineBreakMode = .byTruncatingTail
-        let value=NSTextField(labelWithString:"—");value.font = .monospacedDigitSystemFont(ofSize:11.5,weight:.semibold);value.textColor=Vital.text;value.alignment = .right
-        value.toolTip=tip;title.toolTip=tip
-        var views:[NSView]=[title,NSView(),value]
-        if let dot {let d=NSView();d.wantsLayer=true;d.layer?.cornerRadius=2.5;d.layer?.backgroundColor=dot.cgColor;d.translatesAutoresizingMaskIntoConstraints=false
-            NSLayoutConstraint.activate([d.widthAnchor.constraint(equalToConstant:5),d.heightAnchor.constraint(equalToConstant:5)]);views.insert(d,at:0)}
-        let row=NSStackView(views:views);row.orientation = .horizontal;row.spacing=8;row.alignment = .centerY
-        row.widthAnchor.constraint(equalToConstant:Self.width-24).isActive=true
-        title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        return (row,value)
+    func addFooter() {
+        problem.isHidden=true;problem.size(width:Self.width);content.addArrangedSubview(problem)
+        let history=PillButton(title:L("Geçmiş","History"),tip:L("Geçmiş penceresini aç","Open the History window"),kind:.quiet,target:self,action:#selector(openHistory))
+        let details=PillButton(title:L("Ayrıntılar","Details"),tip:L("Teknik değerleri göster ya da gizle","Show or hide technical values"),kind:.quiet,target:self,action:#selector(toggleDetails))
+        let pause=PillButton(symbol:"pause.fill",tip:L("İzlemeyi duraklat","Pause monitoring"),kind:.quiet,target:self,action:#selector(togglePause))
+        let settings=PillButton(symbol:"gearshape",tip:L("Ayarlar","Settings"),kind:.quiet,target:self,action:#selector(openSettings))
+        let quit=PillButton(symbol:"power",tip:L("Nabız'dan çık","Quit Nabız"),kind:.quiet,target:self,action:#selector(quitApp))
+        pauseButton=pause;detailsButton=details
+        let bar=hstack([details,history,spacer(),pause,settings,quit],spacing:2).size(width:Self.width)
+        if look == .strip {content.addArrangedSubview(vstack([hairline(width:Self.width),bar],spacing:8))} else {content.addArrangedSubview(bar)}
+        setPaused(paused);applyDetails(Prefs.panelDetails);ready=true
     }
-    /// Satırları tek yüzeyde toplar.
-    func group(_ rows:[NSView])->NSView {
-        let surface=Surface()
-        let stack=NSStackView(views:rows);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=8
-        stack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:12),stack.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-12),stack.topAnchor.constraint(equalTo:surface.topAnchor,constant:10),stack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-10),surface.widthAnchor.constraint(equalToConstant:Self.width)])
-        return surface
+    /// Alt sınıf teknik bölümünü açar ya da kapatır.
+    func applyDetails(_ shown:Bool) {
+        detailsButton?.setTitle(shown ? L("Daha az","Less"):L("Ayrıntılar","Details"))
+        detailsButton?.setAccessibilityExpanded(shown)
     }
-    func addFooter(leading:[NSView]) {
-        footer.font = .systemFont(ofSize:10);footer.textColor=Vital.alert;footer.isHidden=true
-        footer.widthAnchor.constraint(equalToConstant:Self.width).isActive=true
-        content.addArrangedSubview(footer)
-        let history=PillButton(title:L("Geçmiş","History"),tip:L("Geçmiş penceresini aç","Open History window"),target:self,action:#selector(openHistory))
-        let pause=PillButton(symbol:"pause.fill",tip:L("İzlemeyi duraklat","Pause monitoring"),target:self,action:#selector(togglePause))
-        let settings=PillButton(symbol:"slider.horizontal.3",tip:L("Ayarlar","Settings"),target:self,action:#selector(openSettings))
-        let quit=PillButton(symbol:"power",tip:L("Nabız'dan çık","Quit Nabız"),target:self,action:#selector(quitApp))
-        pauseButton=pause
-        let bar=NSStackView(views:leading+[NSView(),history,pause,settings,quit]);bar.orientation = .horizontal;bar.spacing=6
-        bar.widthAnchor.constraint(equalToConstant:Self.width).isActive=true
-        content.addArrangedSubview(bar);content.setCustomSpacing(12,after:footer)
-        setPaused(paused)
-    }
+    func refreshHeader(){}
     func setPaused(_ paused:Bool) {
         self.paused=paused
         pauseButton?.setSymbol(paused ? "play.fill":"pause.fill",tip:paused ? L("İzlemeyi sürdür","Resume monitoring"):L("İzlemeyi duraklat","Pause monitoring"))
-        setLive(lastDate)
+        if ready {refreshHeader();fitSize()}
     }
-    func setLive(_ date:Date?) {
-        lastDate=date
-        let when=date.map{L("Son ölçüm","Last sample")+" \(clock.string(from:$0)). "} ?? ""
-        if paused {badge.set(L("DURAKLADI","PAUSED"),color:Vital.heat,pulse:false,tip:L("Değerler duraklatıldığı andaki hâliyle duruyor.","Values are frozen at the moment you paused."))}
-        else if date==nil {badge.set(L("BAĞLANIYOR","STARTING"),color:Vital.faint,pulse:true,tip:L("İlk ölçüm bekleniyor.","Waiting for the first sample."))}
-        else {badge.set(L("CANLI","LIVE"),color:Vital.cpu,pulse:true,tip:when+L("Her \(Prefs.interval) saniyede yenilenir; ölçümler bu Mac'ten çıkmaz.","Refreshes every \(Prefs.interval) s; measurements never leave this Mac."))}
-    }
-    func showStatus(_ sample:Snapshot) {
-        setLive(sample.date)
-        footer.stringValue=sample.storageError ?? "";footer.isHidden=sample.storageError==nil
-    }
+    static var pausedVerdict:Verdict {Verdict(severity:.calm,headline:L("İzleme duraklatıldı","Monitoring is paused"),detail:L("Değerler duraklatıldığı andaki hâliyle duruyor.","Values are frozen at the moment you paused."),action:nil)}
+    func showStatus(_ sample:Snapshot){problem.stringValue=sample.storageError ?? "";problem.show(sample.storageError != nil)}
+    /// Yükseklik parçalardan toplanır: NSViewController önceki preferredContentSize'ı kök görünüme kısıt olarak
+    /// koyduğundan kökün fittingSize'ı küçülmez ve kapanan bölümün yeri boş kalırdı.
     func fitSize() {
+        guard let headerView else {return}
         view.layoutSubtreeIfNeeded()
-        let size=NSSize(width:Self.width+32,height:ceil(view.fittingSize.height))
+        let size=NSSize(width:Self.fullWidth,height:ceil(headerView.fittingSize.height+headerGap+content.fittingSize.height+Self.bottomInset))
         if abs(size.height-preferredContentSize.height)>0.5 || preferredContentSize.width != size.width {preferredContentSize=size}
     }
+    @objc private func toggleDetails(){Prefs.panelDetails.toggle();applyDetails(Prefs.panelDetails);fitSize()}
     @objc private func openHistory(){actions.history()}
     @objc private func openSettings(){actions.settings()}
     @objc private func togglePause(){actions.pause()}
     @objc private func quitApp(){actions.quit()}
 }
 
-/// Sistem öğesinin paneli: büyük işlemci izi, üç yaşam belirtisi, ayrıntılar ve canlı uygulama yükü.
+/// İzin kapsadığı süre ("3 dk önce … şimdi").
+func traceSpan()->String {
+    let seconds=Series.capacity*Prefs.interval
+    return seconds<120 ? L("\(seconds) sn önce","\(seconds) s ago"):L("\(seconds/60) dk önce","\(seconds/60) min ago")
+}
+
+// MARK: Sistem paneli
+
 final class SystemPanel: BasePanel {
-    private let cpuValue=glowLabel("—",size:40,weight:.bold,color:Vital.cpu)
-    private let cpuSplit=NSTextField(labelWithString:"")
-    private let cpuTrace=TraceView()
-    private let memory=VitalTile(L("BELLEK","MEMORY"),color:Vital.memory,width:(BasePanel.width-16)/3)
-    private let gpu=VitalTile("GPU",color:Vital.gpu,width:(BasePanel.width-16)/3)
-    private let heat=VitalTile(L("ISI","THERMAL"),color:Vital.heat,width:(BasePanel.width-16)/3)
-    private var rows:[String:(NSView,NSTextField)]=[:]
-    private let appsBox=NSStackView()
-    private var appsGroup:NSView?
+    private var header:StatusHeader!
+    private let fieldTrace=TraceView()
+    private let fieldValue=label("—",Look.current.digits(15,.semibold),.white)
+    private let fieldBox=NSView()
+    private lazy var metrics:[Metric:MetricView]=Dictionary(uniqueKeysWithValues:Metric.allCases.map{($0,MetricView($0))})
+    private let list=vstack([])
+    private var shown:[Metric]?
+    private let axis=NSView()
+    private var axisStart:NSTextField!
+    private let apps=AppsView()
+    private let details=DetailRows([
+        ("split",L("İşlemci payı","Processor split"),nil),
+        ("pressure",L("Bellek baskısı","Memory pressure"),L("macOS'un belleği yönetirken ne kadar zorlandığı.","How hard macOS is working to manage memory.")),
+        ("ram",L("Kullanılan bellek","Memory used"),nil),
+        ("compressed",L("Sıkıştırılmış bellek","Compressed memory"),L("Yer açmak için küçültülen veri; olağandır.","Data squeezed to make room; this is normal.")),
+        ("swap",L("Diske taşınan bellek (swap)","Memory moved to disk (swap)"),L("Bellek yetmeyince diske yazılan veri. Sürekli artıyorsa çok fazla uygulama açıktır.","Written to disk when memory runs short. If it keeps growing, too many apps are open.")),
+        ("fans",L("Fan hızı","Fan speed"),L("0 fanın durduğunu gösterir. Nabız fan ayarını değiştirmez.","0 means the fan is stopped. Nabız never changes fan settings.")),
+        ("sensor",L("En sıcak işlemci çekirdeği","Hottest processor core"),nil),
+    ])
+    private var verdict:Verdict?
+
     override func loadView() {
-        makeView(title:"Nabız",subtitle:L("Sistem","System"))
-        let hero=Surface(radius:14)
-        cpuTrace.color=Vital.cpu;cpuTrace.grid=true;cpuTrace.lineWidth=2;cpuTrace.translatesAutoresizingMaskIntoConstraints=false
-        cpuSplit.font = .monospacedDigitSystemFont(ofSize:10,weight:.medium);cpuSplit.textColor=Vital.dim
-        let label=caps(L("İŞLEMCİ","CPU"),color:Vital.cpu.withAlphaComponent(0.9))
-        for v in [cpuTrace,label,cpuValue,cpuSplit] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;hero.addSubview(v)}
-        NSLayoutConstraint.activate([hero.widthAnchor.constraint(equalToConstant:Self.width),hero.heightAnchor.constraint(equalToConstant:126),
-            label.leadingAnchor.constraint(equalTo:hero.leadingAnchor,constant:12),label.topAnchor.constraint(equalTo:hero.topAnchor,constant:11),
-            cpuValue.leadingAnchor.constraint(equalTo:hero.leadingAnchor,constant:11),cpuValue.topAnchor.constraint(equalTo:label.bottomAnchor,constant:-1),
-            cpuSplit.trailingAnchor.constraint(equalTo:hero.trailingAnchor,constant:-12),cpuSplit.centerYAnchor.constraint(equalTo:label.centerYAnchor),
-            cpuTrace.leadingAnchor.constraint(equalTo:hero.leadingAnchor,constant:1),cpuTrace.trailingAnchor.constraint(equalTo:hero.trailingAnchor,constant:-1),
-            cpuTrace.bottomAnchor.constraint(equalTo:hero.bottomAnchor,constant:-6),cpuTrace.heightAnchor.constraint(equalToConstant:60)])
-        content.addArrangedSubview(hero)
-        let tiles=NSStackView(views:[memory,gpu,heat]);tiles.orientation = .horizontal;tiles.spacing=8;tiles.alignment = .top
-        content.addArrangedSubview(tiles)
-        let specs:[(String,String,String?,NSColor)]=[
-            ("pressure",L("Bellek baskısı","Memory pressure"),L("macOS bellek baskısı göstergesi; RAM yüzdesinden tahmin edilmez.","macOS memory pressure indicator; not guessed from RAM percentage."),Vital.memory),
-            ("swap",L("Swap · sıkıştırılmış","Swap · compressed"),L("Diske taşınan / bellekte sıkıştırılan veri.","Data moved to disk / compressed in memory."),Vital.memory),
-            ("fans",L("Fanlar","Fans"),L("Gerçek dönüş hızı; Nabız fan ayarını değiştirmez. 0 RPM fanın durduğunu gösterir.","Actual fan speed; Nabız never changes fan settings. 0 RPM means the fan is stopped."),Vital.heat),
-            ("thermal",L("macOS ısı durumu","macOS thermal state"),L("macOS'un genel ısı değerlendirmesi; sensör sıcaklığıyla aynı ölçüm değildir.","macOS's overall thermal assessment; not the same as a sensor temperature."),Vital.heat),
-            ("disk",L("Boş disk","Free disk"),L("Ana klasörün bulunduğu birim; dakikada bir yenilenir.","The volume holding your home folder; refreshed every minute."),Vital.gpu),
-        ]
-        var views:[NSView]=[]
-        for (key,label,tip,color) in specs {let r=row(label,tip:tip,dot:color);rows[key]=r;views.append(r.0)}
-        content.addArrangedSubview(group(views))
-        appsBox.orientation = .vertical;appsBox.alignment = .leading;appsBox.spacing=7
-        let appsTitle=caps(L("ŞU AN EN ÇOK İŞLEMCİ KULLANAN","TOP CPU RIGHT NOW"));appsTitle.toolTip=L("Son birkaç saniye, tek çekirdek ölçeğinde (100%'ü aşabilir). Kaydedilmez.","Last few seconds, per-core scale (can exceed 100%). Not saved.")
-        let appsStack=NSStackView(views:[appsTitle,appsBox]);appsStack.orientation = .vertical;appsStack.alignment = .leading;appsStack.spacing=8
-        let surface=Surface();appsStack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(appsStack)
-        NSLayoutConstraint.activate([appsStack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:12),appsStack.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-12),appsStack.topAnchor.constraint(equalTo:surface.topAnchor,constant:10),appsStack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-10),surface.widthAnchor.constraint(equalToConstant:Self.width)])
-        let scope=NSTextField(labelWithString:L("Yalnız sizin süreçleriniz; sistem süreçleri dahil değil.","Your processes only; system processes aren't included."))
-        scope.font = .systemFont(ofSize:9.5);scope.textColor=Vital.faint;appsStack.addArrangedSubview(scope)
-        appsGroup=surface;content.addArrangedSubview(surface)
-        let monitor=PillButton(title:L("Etkinlik Monitörü","Activity Monitor"),tip:L("macOS Etkinlik Monitörü'nü aç","Open macOS Activity Monitor"),target:self,action:#selector(openMonitor))
-        addFooter(leading:[monitor])
+        if look == .color {
+            fieldTrace.color=NSColor(white:1,alpha:0.9);fieldTrace.fillAlpha=0.16;fieldTrace.lineWidth=2;fieldTrace.size(height:54)
+            let name=label(Metric.cpu.title,look.font(12.5,.medium),.white),row=hstack([name,spacer(),fieldValue])
+            for v in [row,fieldTrace] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;fieldBox.addSubview(v)}
+            NSLayoutConstraint.activate([row.topAnchor.constraint(equalTo:fieldBox.topAnchor),row.leadingAnchor.constraint(equalTo:fieldBox.leadingAnchor,constant:look.inset),row.trailingAnchor.constraint(equalTo:fieldBox.trailingAnchor,constant:-look.inset),
+                fieldTrace.topAnchor.constraint(equalTo:row.bottomAnchor,constant:2),fieldTrace.leadingAnchor.constraint(equalTo:fieldBox.leadingAnchor),fieldTrace.trailingAnchor.constraint(equalTo:fieldBox.trailingAnchor),fieldTrace.bottomAnchor.constraint(equalTo:fieldBox.bottomAnchor)])
+            fieldBox.toolTip=Metric.cpu.explanation;fieldBox.setAccessibilityElement(true);fieldBox.setAccessibilityRole(.staticText);fieldBox.setAccessibilityLabel(Metric.cpu.title);fieldBox.setAccessibilityChildren([])
+        }
+        fieldTrace.setAccessibilityElement(false)
+        header=StatusHeader(extra:look == .color ? fieldBox:nil,extraBleeds:true)
+        makeView(header:header)
+        if look == .plain {let card=Surface();card.embed(list);content.addArrangedSubview(card)} else {content.addArrangedSubview(list)}
+        if look == .strip {
+            axisStart=label("",look.font(11),Vital.faint);let now=label(L("şimdi","now"),look.font(11),Vital.faint)
+            for view in [axisStart!,now] {view.translatesAutoresizingMaskIntoConstraints=false;axis.addSubview(view)}
+            NSLayoutConstraint.activate([axisStart.leadingAnchor.constraint(equalTo:axis.leadingAnchor,constant:MetricView.stripStart),now.trailingAnchor.constraint(equalTo:axis.leadingAnchor,constant:MetricView.stripStart+MetricView.stripWidth),axisStart.topAnchor.constraint(equalTo:axis.topAnchor,constant:3),now.topAnchor.constraint(equalTo:axis.topAnchor,constant:3)])
+            axis.setAccessibilityElement(false);content.setCustomSpacing(0,after:list);content.addArrangedSubview(axis.size(width:Self.width,height:18))
+        }
+        content.addArrangedSubview(apps);content.addArrangedSubview(details)
+        addFooter();arrange();refreshHeader()
+    }
+    override func applyDetails(_ shown:Bool){super.applyDetails(shown);details.show(shown)}
+    override func refreshHeader() {
+        if paused {header?.set(Self.pausedVerdict,symbol:"pause.circle.fill",tint:Vital.faint)}
+        else {header?.set(verdict ?? Verdict(severity:.calm,headline:L("Ölçüm bekleniyor","Waiting for a reading"),detail:L("İlk değerler birkaç saniye içinde gelir.","The first values arrive in a few seconds.")),symbol:verdict==nil ? "hourglass":nil)}
+    }
+    /// Seçili ölçüleri yerleştirir; yalnız seçim değişince yeniden kurulur.
+    private func arrange() {
+        let wanted=Metric.allCases.filter{Prefs.panelMetrics.contains($0)}
+        guard wanted != shown else {return}
+        shown=wanted
+        list.arrangedSubviews.forEach{list.removeArrangedSubview($0);$0.removeFromSuperview()}
+        let views=wanted.map{metrics[$0]!}
+        switch look {
+        case .plain:
+            for (i,view) in views.enumerated() {
+                if i>0 {let line=hstack([NSView().size(width:44,height:1),hairline(width:Self.width-44)],spacing:0);list.addArrangedSubview(line)}
+                list.addArrangedSubview(view)
+            }
+        case .strip: views.forEach{list.addArrangedSubview($0)}
+        case .color:
+            list.spacing=10
+            var rest=views.filter{$0.metric != .cpu} // İşlemci renk alanının içinde.
+            // Tek sayıda ölçüde ilki tam genişlik; boş köşe kalmaz.
+            if rest.count%2==1 {let first=rest.removeFirst();fix(first,Self.width);list.addArrangedSubview(first)}
+            while !rest.isEmpty {let pair=Array(rest.prefix(2));rest.removeFirst(2);pair.forEach{fix($0,(Self.width-10)/2)};list.addArrangedSubview(hstack(pair,spacing:10,align:.top))}
+        }
+        (list.superview === content ? list:list.superview)?.show(!views.isEmpty)
+        axis.show(wanted.contains{$0 != .disk})
+    }
+    private func fix(_ view:NSView,_ width:CGFloat) {
+        view.constraints.filter{$0.identifier=="tile"}.forEach{$0.isActive=false}
+        let c=view.widthAnchor.constraint(equalToConstant:width);c.identifier="tile";c.isActive=true
     }
     func update(_ sample:Snapshot,traces:Traces) {
         _ = view
-        let hot=Prefs.highlight && (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold)
-        cpuValue.stringValue=percent(sample.cpu);setGlow(cpuValue,hot ? Vital.alert:Vital.cpu)
-        cpuTrace.color=hot ? Vital.alert:Vital.cpu;cpuTrace.values=traces.cpu.values
-        cpuSplit.stringValue=sample.cpuUser.flatMap{u in sample.cpuSystem.map{String(format:L("uygulamalar %.0f%%  ·  sistem %.0f%%","apps %.0f%%  ·  system %.0f%%"),u,$0)}} ?? ""
-        let mem=sample.ramTotal>0 ? sample.ramUsed/sample.ramTotal*100:0
-        memory.set(sample.memoryValid ? percent(mem):"—",sample.memoryValid ? "\(gib(sample.ramUsed)) / \(gib(sample.ramTotal)) GiB":L("okunamadı","unavailable"),trace:traces.memory.values,color:sample.pressure>=2 ? Vital.heat:nil)
-        gpu.set(percent(sample.gpu),sample.gpu==nil ? L("okunamıyor","unavailable"):L("grafik yükü","graphics load"),trace:traces.gpu.values)
-        if sample.sensors {
-            heat.set(sample.temperature.map{String(format:"%.0f°",$0)} ?? "—",L("en sıcak çekirdek","hottest core"),trace:traces.heat.values,ceiling:105,color:(sample.temperature ?? 0)>=90 ? Vital.alert:nil)
-        } else {
-            let level=thermalLevel()
-            heat.set([L("Normal","Normal"),L("Ilık","Warm"),L("Yüksek","High"),L("Kritik","Critical")][min(3,level)],L("macOS'a göre","per macOS"),trace:traces.heat.values,ceiling:100,color:level>=2 ? Vital.alert:nil)
+        arrange()
+        let thermal=thermalLevel(),interval=Prefs.interval,threshold=Prefs.loadThreshold
+        let friendly=sample.liveApps.map(Health.friendly)
+        verdict=Health.evaluate(sample,sustainedCPU:Health.sustained(traces.cpu.values,interval:interval),apps:Prefs.liveApps ? friendly ?? []:[],thermal:thermal,threshold:threshold)
+        refreshHeader()
+        for metric in shown ?? [] {metrics[metric]?.set(Health.reading(metric,sample,traces:traces,thermal:thermal,threshold:threshold,interval:interval))}
+        if look == .color {
+            let r=Health.reading(.cpu,sample,traces:traces,thermal:thermal,threshold:threshold,interval:interval)
+            fieldTrace.values=r.trace;fieldValue.stringValue=r.value;fieldBox.setAccessibilityValue("\(r.value), \(r.word)")
+            fieldTrace.isHidden = !Prefs.panelMetrics.contains(.cpu);fieldBox.isHidden=fieldTrace.isHidden
         }
-        rows["fans"]?.0.isHidden=sample.fans.isEmpty
-        rows["fans"]?.1.stringValue=sample.fans.map{$0.0.map{String(format:"%.0f",$0)} ?? "—"}.joined(separator:" / ")+" RPM"
-        rows["pressure"]?.1.stringValue=pressureText(sample.pressure)
-        rows["pressure"]?.1.textColor=sample.pressure==4 ? Vital.alert:sample.pressure==2 ? Vital.heat:Vital.text
-        rows["swap"]?.1.stringValue="\(gib(sample.swap)) · \(gib(sample.compressed)) GiB"
-        rows["disk"]?.1.stringValue=sample.diskFree.map{bytes(finiteCount($0))} ?? "—"
-        rows["thermal"]?.0.isHidden = !sample.sensors
-        rows["thermal"]?.1.stringValue=thermalText()
-        appsGroup?.isHidden = !Prefs.liveApps
-        if Prefs.liveApps {showApps(sample.liveApps)}
+        axisStart?.stringValue=traceSpan()
+        apps.show(Prefs.liveApps)
+        if Prefs.liveApps {apps.set(friendly)}
+        details.set("split",sample.cpuUser.flatMap{user in sample.cpuSystem.map{L("uygulamalar \(pct(user)) · macOS \(pct($0))","apps \(pct(user)) · macOS \(pct($0))")}} ?? "—")
+        details.set("pressure",pressureText(sample.pressure))
+        details.set("ram",sample.memoryValid ? localNumber(gib(sample.ramUsed))+" / "+memoryText(sample.ramTotal):"—")
+        details.set("compressed",memoryText(sample.compressed));details.set("swap",memoryText(sample.swap))
+        details.set("fans",sample.fans.isEmpty ? nil:sample.fans.map{$0.0.map{String(format:"%.0f",$0)} ?? "—"}.joined(separator:" / ")+L(" devir/dk"," RPM"))
+        details.set("sensor",sample.sensors ? sample.temperature.map{String(format:"%.0f °C",$0)} ?? "—":nil)
         showStatus(sample);fitSize()
-    }
-    private func showApps(_ apps:[AppLoad]?) {
-        appsBox.arrangedSubviews.forEach{appsBox.removeArrangedSubview($0);$0.removeFromSuperview()}
-        guard let apps,!apps.isEmpty else {
-            let empty=NSTextField(labelWithString:apps==nil ? L("Ölçülüyor…","Measuring…"):L("Belirgin yük yok · her şey sakin","No notable load · all calm"));empty.font = .systemFont(ofSize:11.5);empty.textColor=Vital.faint
-            appsBox.addArrangedSubview(empty);return
-        }
-        let top=max(100,apps.map{$0.cpu}.max() ?? 100)
-        for app in apps {
-            let name=NSTextField(labelWithString:app.name);name.font = .systemFont(ofSize:11.5,weight:.medium);name.textColor=Vital.text;name.lineBreakMode = .byTruncatingTail;name.toolTip=app.name
-            let value=NSTextField(labelWithString:String(format:"%.0f%%",app.cpu));value.font = .monospacedDigitSystemFont(ofSize:11.5,weight:.semibold);value.textColor=Vital.cpu;value.alignment = .right
-            let bar=ShareBar();bar.fraction=app.cpu/top;bar.tint=Vital.cpu;bar.track=Vital.line
-            let line=NSStackView(views:[name,bar,value]);line.orientation = .horizontal;line.spacing=8;line.alignment = .centerY
-            NSLayoutConstraint.activate([name.widthAnchor.constraint(equalToConstant:150),value.widthAnchor.constraint(equalToConstant:44),bar.heightAnchor.constraint(equalToConstant:4),line.widthAnchor.constraint(equalToConstant:Self.width-24)])
-            appsBox.addArrangedSubview(line)
-        }
-    }
-    @objc private func openMonitor() {
-        if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.ActivityMonitor") {NSWorkspace.shared.open(url)}
     }
 }
 
-/// Ağ öğesinin paneli: indirme üstte, gönderme altta aynalı canlı iz; günlük ve haftalık toplamlar.
-final class NetworkPanel: BasePanel {
-    private let downValue=glowLabel("—",size:26,weight:.bold,color:Vital.down)
-    private let upValue=glowLabel("—",size:26,weight:.bold,color:Vital.up)
-    private let trace=TraceView()
-    private var stats:[String:(NSTextField,NSTextField)]=[:]
-    private var totalTitle:NSTextField?
-    override func loadView() {
-        makeView(title:"Nabız",subtitle:L("Ağ","Network"))
-        let hero=Surface(radius:14)
-        trace.color=Vital.down;trace.mirrorColor=Vital.up;trace.ceiling=nil;trace.floorValue=8_000;trace.grid=true;trace.lineWidth=1.8;trace.mirror=[]
-        let downLabel=caps(L("↓ İNDİRME","↓ DOWNLOAD"),color:Vital.down.withAlphaComponent(0.9)),upLabel=caps(L("↑ GÖNDERME","↑ UPLOAD"),color:Vital.up.withAlphaComponent(0.9))
-        let left=NSStackView(views:[downLabel,downValue]);left.orientation = .vertical;left.alignment = .leading;left.spacing=0
-        let right=NSStackView(views:[upLabel,upValue]);right.orientation = .vertical;right.alignment = .trailing;right.spacing=0
-        for v in [left,right,trace] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;hero.addSubview(v)}
-        NSLayoutConstraint.activate([hero.widthAnchor.constraint(equalToConstant:Self.width),hero.heightAnchor.constraint(equalToConstant:180),
-            left.leadingAnchor.constraint(equalTo:hero.leadingAnchor,constant:12),left.topAnchor.constraint(equalTo:hero.topAnchor,constant:11),
-            right.trailingAnchor.constraint(equalTo:hero.trailingAnchor,constant:-12),right.topAnchor.constraint(equalTo:hero.topAnchor,constant:11),
-            trace.leadingAnchor.constraint(equalTo:hero.leadingAnchor,constant:1),trace.trailingAnchor.constraint(equalTo:hero.trailingAnchor,constant:-1),
-            trace.topAnchor.constraint(equalTo:left.bottomAnchor,constant:8),trace.bottomAnchor.constraint(equalTo:hero.bottomAnchor,constant:-6)])
-        content.addArrangedSubview(hero)
-        let specs:[(String,String,String)]=[
-            ("average",L("ORTALAMA","AVERAGE"),L("Grafiğin kapsadığı son dakikaların ortalaması.","Average over the minutes shown in the graph.")),
-            ("peak",L("EN YÜKSEK","PEAK"),L("Nabız açıldığından beri ölçülen en yüksek hız.","Highest speed measured since Nabız opened.")),
-            ("today",L("BUGÜN","TODAY"),L("Bugün Nabız açıkken geçen trafik. Önceki saatler geri getirilemez.","Traffic today while Nabız was open. Earlier hours can't be recovered.")),
-            ("week",L("SON 7 GÜN","LAST 7 DAYS"),L("Bugün dahil son 7 gün; yalnız Nabız'ın açık olduğu süreler.","Last 7 days including today; only while Nabız was open.")),
-            ("month",L("BU AY","THIS MONTH"),L("Bu takvim ayında, yalnız Nabız açıkken.","This calendar month, only while Nabız was open.")),
-            ("total",L("TOPLAM","ALL TIME"),L("Kayıtlı tüm günlerin toplamı.","Sum of all recorded days.")),
-        ]
-        let tileWidth=(Self.width-8)/2
-        var tiles:[NSView]=[]
-        for (key,title,tip) in specs {
-            let surface=Surface();surface.toolTip=tip
-            let label=caps(title)
-            if key=="total" {totalTitle=label}
-            let d=NSTextField(labelWithString:"—"),u=NSTextField(labelWithString:"—")
-            d.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold);d.textColor=Vital.down
-            u.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold);u.textColor=Vital.up
-            let stack=NSStackView(views:[label,d,u]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=3;stack.setCustomSpacing(6,after:label)
-            stack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(stack)
-            NSLayoutConstraint.activate([surface.widthAnchor.constraint(equalToConstant:tileWidth),stack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:11),stack.topAnchor.constraint(equalTo:surface.topAnchor,constant:9),stack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-9)])
-            stats[key]=(d,u);tiles.append(surface)
+// MARK: Ağ paneli
+
+/// "Bugün ↓ 3,4 GB ↑ 212 MB" satırları ya da kartları.
+private final class PeriodView: NSView {
+    let title:NSTextField,down:NSTextField,up:NSTextField
+    private let look=Look.current
+    init(_ name:String,tip:String,width:CGFloat,tile:Bool) {
+        title=label(name,look.font(13,tile ? .semibold:.medium),tile ? Vital.dim:Vital.text)
+        down=label("—",look.digits(tile ? 15:12.5,tile ? .bold:.medium),tile ? Vital.text:Vital.down)
+        up=label("—",look.digits(12.5,.medium),tile ? Vital.dim:Vital.up)
+        super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false;toolTip=tip
+        if tile {
+            let card=Surface();embed(card);embed(vstack([title,down,up],spacing:3),10,11);size(width:width)
+        } else {
+            for field in [down,up] {field.alignment = .right;field.setContentCompressionResistancePriority(.required,for:.horizontal)}
+            embed(hstack([title,spacer(),down.size(width:92),up.size(width:92)],spacing:4),0,0);size(width:width,height:look == .plain ? 36:30)
         }
-        for pair in stride(from:0,to:tiles.count,by:2).map({Array(tiles[$0..<$0+2])}) {let line=NSStackView(views:pair);line.orientation = .horizontal;line.spacing=8;content.addArrangedSubview(line)}
-        let note=NSTextField(wrappingLabelWithString:L("Wi‑Fi ve Ethernet toplamı, yalnız Nabız açıkken.","Wi‑Fi and Ethernet combined, only while Nabız is open."))
-        note.font = .systemFont(ofSize:9.5);note.textColor=Vital.faint
-        note.widthAnchor.constraint(equalToConstant:Self.width).isActive=true
-        content.addArrangedSubview(note)
-        addFooter(leading:[])
+        setAccessibilityElement(true);setAccessibilityRole(.staticText);setAccessibilityLabel(name);setAccessibilityHelp(tip);setAccessibilityChildren([])
+    }
+    required init?(coder:NSCoder){fatalError()}
+    func set(_ d:String,_ u:String) {
+        down.stringValue="↓ "+d;up.stringValue="↑ "+u
+        setAccessibilityValue(L("indirme \(d), gönderme \(u)","download \(d), upload \(u)"))
+    }
+}
+
+final class NetworkPanel: BasePanel {
+    private var header:StatusHeader!
+    private let downValue:NSTextField,upValue:NSTextField
+    private let downTrace=TraceView(),upTrace=TraceView()
+    private var periods:[String:PeriodView]=[:]
+    private var detailBox:NSView!
+    private var axisStart:NSTextField?
+    private var sentence:(String,String)?
+
+    init() {
+        let look=Look.current,ink:NSColor=look == .color ? .white:Vital.text
+        let font=look == .strip ? look.digits(15):look.digits(look == .color ? 27:22,look == .color ? .bold:.semibold)
+        downValue=label("—",font,ink);upValue=label("—",font,ink)
+        super.init(nibName:nil,bundle:nil)
+    }
+    required init?(coder:NSCoder){fatalError()}
+
+    private func speedBlock(_ title:String,_ arrow:String,_ value:NSTextField,_ color:NSColor)->NSView {
+        let name=label(title,look.font(12.5,.medium),look == .color ? .white:Vital.dim)
+        let block=vstack([hstack([symbolView(arrow,12,color,box:16),name],spacing:4),value],spacing:2)
+        block.setAccessibilityElement(true);block.setAccessibilityRole(.staticText);block.setAccessibilityLabel(title);block.setAccessibilityChildren([]);return block
+    }
+    override func loadView() {
+        let downTitle=L("İndirme","Download"),upTitle=L("Gönderme","Upload")
+        for trace in [downTrace,upTrace] {trace.ceiling=nil;trace.floorValue=8_000;trace.setAccessibilityElement(false)}
+        downTrace.color=Vital.down;downTrace.mirrorColor=Vital.up;upTrace.color=Vital.up
+        let day=[("today",L("Bugün","Today"),L("Bugün Nabız açıkken geçen veri.","Data used today while Nabız was open.")),
+                 ("week",L("Son 7 gün","Last 7 days"),L("Bugün dahil, yalnız Nabız'ın açık olduğu süreler.","Including today; only while Nabız was open.")),
+                 ("month",L("Bu ay","This month"),L("Bu takvim ayında, yalnız Nabız açıkken.","This calendar month; only while Nabız was open."))]
+        let extra=[("average",L("Ortalama hız","Average speed"),L("Grafiğin kapsadığı dakikaların ortalaması.","Average over the minutes in the graph.")),
+                   ("peak",L("En yüksek hız","Highest speed"),L("Nabız açıldığından beri.","Since Nabız was opened.")),
+                   ("total",L("Toplam","All time"),L("Kayıtlı bütün günler.","All recorded days."))]
+        func rows(_ specs:[(String,String,String)],width:CGFloat)->[NSView] {
+            specs.map{key,name,tip in let v=PeriodView(name,tip:tip,width:width,tile:false);periods[key]=v;return v}
+        }
+        switch look {
+        case .plain:
+            header=StatusHeader();makeView(header:header)
+            downTrace.mirror=[]
+            let speeds=hstack([speedBlock(downTitle,"arrow.down",downValue,Vital.down),speedBlock(upTitle,"arrow.up",upValue,Vital.up)],spacing:0,align:.top)
+            speeds.distribution = .fillEqually;speeds.size(width:Self.width-24)
+            let hero=Surface();hero.embed(vstack([speeds,downTrace.size(width:Self.width-24,height:84)],spacing:10),12,12);content.addArrangedSubview(hero)
+            content.addArrangedSubview(card(rows(day,width:Self.width-24)));detailBox=card(rows(extra,width:Self.width-24))
+        case .color:
+            downTrace.color = .white;downTrace.mirrorColor=NSColor(white:1,alpha:0.75);downTrace.axisColor=NSColor(white:1,alpha:0.5);downTrace.mirror=[];downTrace.fillAlpha=0.16;downTrace.lineWidth=2
+            let speeds=hstack([speedBlock(downTitle,"arrow.down",downValue,.white),speedBlock(upTitle,"arrow.up",upValue,.white)],spacing:0,align:.top)
+            speeds.distribution = .fillEqually
+            let block=NSView();for v in [speeds,downTrace] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;block.addSubview(v)}
+            NSLayoutConstraint.activate([speeds.topAnchor.constraint(equalTo:block.topAnchor),speeds.leadingAnchor.constraint(equalTo:block.leadingAnchor,constant:look.inset),speeds.trailingAnchor.constraint(equalTo:block.trailingAnchor,constant:-look.inset),
+                downTrace.topAnchor.constraint(equalTo:speeds.bottomAnchor,constant:12),downTrace.leadingAnchor.constraint(equalTo:block.leadingAnchor),downTrace.trailingAnchor.constraint(equalTo:block.trailingAnchor),downTrace.heightAnchor.constraint(equalToConstant:92),downTrace.bottomAnchor.constraint(equalTo:block.bottomAnchor,constant:-10)])
+            header=StatusHeader(extra:block,extraBleeds:true);makeView(header:header)
+            let tiles=day.map{key,name,tip->NSView in let v=PeriodView(name,tip:tip,width:(Self.width-16)/3,tile:true);periods[key]=v;return v}
+            content.addArrangedSubview(hstack(tiles,spacing:8,align:.top));detailBox=card(rows(extra,width:Self.width-24))
+        case .strip:
+            header=StatusHeader();makeView(header:header)
+            let lanes=vstack([lane(downTitle,downTrace,downValue),lane(upTitle,upTrace,upValue)])
+            content.addArrangedSubview(lanes);content.setCustomSpacing(3,after:lanes)
+            let start=label("",look.font(11),Vital.faint);axisStart=start
+            content.addArrangedSubview(hstack([NSView().size(width:MetricView.stripStart,height:1),start,spacer(),label(L("şimdi","now"),look.font(11),Vital.faint),NSView().size(width:Self.width-MetricView.stripStart-MetricView.stripWidth,height:1)],spacing:0).size(width:Self.width))
+            func table(_ specs:[(String,String,String)])->NSView {vstack(rows(specs,width:Self.width).flatMap{[hairline(width:Self.width),$0]})}
+            content.addArrangedSubview(table(day));detailBox=table(extra)
+        }
+        content.addArrangedSubview(detailBox)
+        let note=label(L("Wi‑Fi ve Ethernet birlikte; yalnız Nabız açıkken ölçülür.","Wi‑Fi and Ethernet together; measured only while Nabız is open."),look.font(11.5),Vital.faint,wraps:true)
+        note.preferredMaxLayoutWidth=Self.width;content.addArrangedSubview(note.size(width:Self.width))
+        addFooter();refreshHeader()
+    }
+    private func card(_ rows:[NSView])->NSView {
+        var views:[NSView]=[]
+        for (i,row) in rows.enumerated() {if i>0 && look == .plain {views.append(hairline(width:Self.width-24))};views.append(row)}
+        let surface=Surface();surface.embed(vstack(views),12,look == .plain ? 2:8);return surface
+    }
+    private func lane(_ title:String,_ trace:TraceView,_ value:NSTextField)->NSView {
+        let row=NSView().size(width:Self.width,height:64),line=hairline(),name=label(title,look.font(13,.medium))
+        trace.ticks=3;trace.fillAlpha=0.10;trace.lineWidth=1.25
+        let number=vstack([value],align:.trailing);value.font=look.digits(13)
+        for view in [line,name,trace,number] as [NSView] {view.translatesAutoresizingMaskIntoConstraints=false;row.addSubview(view)}
+        NSLayoutConstraint.activate([line.leadingAnchor.constraint(equalTo:row.leadingAnchor),line.trailingAnchor.constraint(equalTo:row.trailingAnchor),line.topAnchor.constraint(equalTo:row.topAnchor),
+            name.leadingAnchor.constraint(equalTo:row.leadingAnchor),name.centerYAnchor.constraint(equalTo:row.centerYAnchor),
+            trace.leadingAnchor.constraint(equalTo:row.leadingAnchor,constant:MetricView.stripStart),trace.widthAnchor.constraint(equalToConstant:MetricView.stripWidth),trace.topAnchor.constraint(equalTo:row.topAnchor),trace.bottomAnchor.constraint(equalTo:row.bottomAnchor),
+            number.trailingAnchor.constraint(equalTo:row.trailingAnchor),number.centerYAnchor.constraint(equalTo:row.centerYAnchor)])
+        row.setAccessibilityElement(true);row.setAccessibilityRole(.staticText);row.setAccessibilityLabel(title);row.setAccessibilityChildren([])
+        return row
+    }
+    override func applyDetails(_ shown:Bool){super.applyDetails(shown);detailBox.show(shown)}
+    override func refreshHeader() {
+        let text=sentence ?? Health.network(down:nil,up:nil),field=look.palette.networkField.color
+        if paused {header?.set(Self.pausedVerdict,symbol:"pause.circle.fill",tint:Vital.faint,field:field)}
+        else {header?.set(Verdict(severity:.calm,headline:text.0,detail:text.1,action:nil),symbol:"network",tint:Vital.down,field:field)}
     }
     func update(_ sample:Snapshot,traces:Traces) {
         _ = view
-        downValue.stringValue=spaced(sample.download);upValue.stringValue=spaced(sample.upload)
-        trace.values=traces.down.values;trace.mirror=traces.up.values
-        func put(_ key:String,_ d:String,_ u:String){stats[key]?.0.stringValue="↓ "+d;stats[key]?.1.stringValue="↑ "+u}
-        put("average",spaced(traces.down.average),spaced(traces.up.average))
-        put("peak",spaced(traces.peakDown),spaced(traces.peakUp))
-        put("today",bytes(sample.today.received),bytes(sample.today.sent))
-        put("week",bytes(sample.week.received),bytes(sample.week.sent))
-        put("month",bytes(sample.month.received),bytes(sample.month.sent))
-        put("total",bytes(sample.total.received),bytes(sample.total.sent))
+        sentence=Health.network(down:sample.download,up:sample.upload);refreshHeader()
+        downValue.stringValue=speed(sample.download);upValue.stringValue=speed(sample.upload)
+        for value in [downValue,upValue] {(value.superview as? NSStackView)?.setAccessibilityValue(value.stringValue);value.superview?.superview?.setAccessibilityValue(value.stringValue)}
+        downTrace.values=traces.down.values
+        if look == .strip {upTrace.values=traces.up.values} else {downTrace.mirror=traces.up.values}
+        axisStart?.stringValue=traceSpan()
+        periods["average"]?.set(speed(traces.down.average),speed(traces.up.average))
+        periods["peak"]?.set(speed(traces.peakDown),speed(traces.peakUp))
+        for (key,total) in [("today",sample.today),("week",sample.week),("month",sample.month),("total",sample.total)] {periods[key]?.set(bytes(total.received),bytes(total.sent))}
         let parser=DateFormatter();parser.locale=Locale(identifier:"en_US_POSIX");parser.dateFormat="yyyy-MM-dd"
         if let first=sample.since.flatMap({parser.date(from:$0)}) {
             let shown=DateFormatter();shown.locale=appLocale;shown.setLocalizedDateFormatFromTemplate("dMMM")
-            totalTitle?.attributedStringValue=caps(L("TOPLAM","ALL TIME")+" · "+upper(shown.string(from:first))).attributedStringValue
+            periods["total"]?.title.stringValue=L("Toplam","All time")+" · "+shown.string(from:first)
         }
         showStatus(sample);fitSize()
     }
-    private func spaced(_ value:Double?)->String {
-        let text=rate(value)
-        guard let index=text.firstIndex(where:{$0.isLetter}) else {return text}
-        return text[..<index]+" "+text[index...]
-    }
-}
-
-/// Nabız işareti: nabız çizgisi "N" harfini çizer. Uygulama simgesiyle aynı geometri (Icon.swift).
-enum NabizMark {
-    static let points:[CGPoint]=[.init(x:150,y:560),.init(x:300,y:560),.init(x:370,y:300),.init(x:600,y:720),.init(x:670,y:300),.init(x:740,y:560),.init(x:874,y:560)]
-    static func image(size:CGFloat)->NSImage {
-        NSImage(size:NSSize(width:size,height:size),flipped:true) { rect in
-            guard let c=NSGraphicsContext.current?.cgContext else {return false}
-            let s=rect.width/1024;c.scaleBy(x:s,y:s)
-            let path=CGMutablePath();path.addLines(between:points)
-            let stroke=path.copy(strokingWithWidth:100,lineCap:.round,lineJoin:.round,miterLimit:10)
-            c.addPath(stroke);c.clip()
-            let space=CGColorSpace(name:CGColorSpace.sRGB)!
-            let g=CGGradient(colorsSpace:space,colors:[Vital.cpu.cgColor,Vital.memory.cgColor] as CFArray,locations:[0,1])!
-            c.drawLinearGradient(g,start:CGPoint(x:150,y:0),end:CGPoint(x:874,y:0),options:[])
-            return true
-        }
-    }
-}
-
-/// Nabız anahtarı: açıkken yeşil, kapalıyken sönük. Pencere etkin olmasa da durumu okunur.
-final class PulseSwitch: NSControl {
-    var state:NSControl.StateValue = .off {didSet{needsDisplay=true;setAccessibilityValue(state == .on ? 1:0)}}
-    override init(frame:NSRect){super.init(frame:frame);translatesAutoresizingMaskIntoConstraints=false
-        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant:34),heightAnchor.constraint(equalToConstant:20)])
-        setAccessibilityElement(true);setAccessibilityRole(.checkBox)}
-    convenience init(){self.init(frame:.zero)}
-    required init?(coder:NSCoder){fatalError()}
-    override var intrinsicContentSize:NSSize {NSSize(width:34,height:20)}
-    override func draw(_ dirtyRect:NSRect) {
-        let on=state == .on,track=bounds.insetBy(dx:1,dy:1)
-        (on ? Vital.cpu.withAlphaComponent(0.85):NSColor(white:1,alpha:0.12)).setFill()
-        NSBezierPath(roundedRect:track,xRadius:track.height/2,yRadius:track.height/2).fill()
-        let d=track.height-4,knob=NSRect(x:on ? track.maxX-d-2:track.minX+2,y:track.minY+2,width:d,height:d)
-        (on ? NSColor(srgbRed:0.02,green:0.09,blue:0.06,alpha:1):NSColor(white:1,alpha:0.75)).setFill()
-        NSBezierPath(ovalIn:knob).fill()
-    }
-    override func mouseDown(with event:NSEvent){state = state == .on ? .off:.on;sendAction(action,to:target)}
-    override func accessibilityPerformPress()->Bool{mouseDown(with:NSEvent());return true}
-    override func acceptsFirstMouse(for event:NSEvent?)->Bool{true}
-}
-
-/// Nabız bölümlü seçici: kapsül iz, seçili bölüm yeşil dolgulu.
-final class PulseSegments: NSControl {
-    let labels:[String]
-    var selectedSegment=0 {didSet{needsDisplay=true;setAccessibilityValue(labels.indices.contains(selectedSegment) ? labels[selectedSegment]:"")}}
-    private let labelFont=NSFont.systemFont(ofSize:11.5,weight:.semibold)
-    private var widths:[CGFloat] {labels.map{ceil(NSAttributedString(string:$0,attributes:[.font:labelFont]).size().width)+20}}
-    init(labels:[String]){self.labels=labels;super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
-        setAccessibilityElement(true);setAccessibilityRole(.radioGroup)}
-    required init?(coder:NSCoder){fatalError()}
-    override var intrinsicContentSize:NSSize {NSSize(width:widths.reduce(4,+),height:22)}
-    private func rects()->[NSRect] {
-        var x:CGFloat=2;return widths.map{w in defer{x+=w};return NSRect(x:x,y:2,width:w,height:bounds.height-4)}
-    }
-    override func draw(_ dirtyRect:NSRect) {
-        let track=bounds.insetBy(dx:0.5,dy:0.5)
-        NSColor(white:1,alpha:0.06).setFill();let tp=NSBezierPath(roundedRect:track,xRadius:track.height/2,yRadius:track.height/2);tp.fill()
-        Vital.line.setStroke();tp.lineWidth=1;tp.stroke()
-        for (i,r) in rects().enumerated() {
-            let selected=i==selectedSegment
-            if selected {
-                Vital.cpu.withAlphaComponent(0.2).setFill()
-                let p=NSBezierPath(roundedRect:r,xRadius:r.height/2,yRadius:r.height/2);p.fill()
-                Vital.cpu.withAlphaComponent(0.55).setStroke();p.lineWidth=1;p.stroke()
-            }
-            let s=NSAttributedString(string:labels[i],attributes:[.font:labelFont,.foregroundColor:selected ? Vital.cpu:Vital.dim])
-            let size=s.size();s.draw(at:NSPoint(x:r.midX-size.width/2,y:r.midY-size.height/2))
-        }
-    }
-    override func mouseDown(with event:NSEvent) {
-        let p=convert(event.locationInWindow,from:nil)
-        guard let i=rects().firstIndex(where:{$0.contains(p)}),i != selectedSegment else {return}
-        selectedSegment=i;sendAction(action,to:target)
-    }
-    override func acceptsFirstMouse(for event:NSEvent?)->Bool{true}
-}
-
-/// Panel metni: sayı ile birim arasında boşluk ("3.4 GB").
-func bytes(_ count:UInt64)->String {
-    let text=compactBytes(count)
-    guard let index=text.firstIndex(where:{$0.isLetter}) else {return text}
-    return text[..<index]+" "+text[index...]
 }
