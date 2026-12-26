@@ -28,7 +28,13 @@ Canlı grafikler, menü çubuğunda iki küçük öğe, veri toplamaz.</p>
 
 ## Kurulum
 
-Nabız yakında Mac App Store'da. O zamana kadar kaynaktan derleyebilirsiniz.
+### Mac App Store
+
+[**Nabız'ı Mac App Store'dan indirin**](https://apps.apple.com/app/id6834947762). Ücretsizdir; macOS 13 Ventura ve sonrasında, Apple silicon ve Intel Mac'lerde çalışır.
+
+### Kaynaktan derleme
+
+Kaynaktan derlenen sürüm işlemci sıcaklığını ve fan hızını da okur.
 
 **Gereksinimler:** macOS 13 Ventura ve sonrası (Apple silicon veya Intel), Xcode komut satırı araçları ve bir kod imzalama kimliği. Sandbox uygulamaları sabit bir imza ister; ad-hoc imza kabul edilmez.
 
@@ -41,7 +47,16 @@ open build/Nabiz.app
 
 Mac'inizdeki kimlikleri `security find-identity -v -p codesigning` listeler. Tek bir *Developer ID Application* kimliğiniz varsa `./build.zsh` onu kendisi seçer.
 
-Kaynaktan derlenen sürüm işlemci sıcaklığını ve fan hızını da okur; Mac App Store sürümü sandbox nedeniyle macOS ısı durumunu gösterir.
+Mac App Store sürümü sandbox nedeniyle sıcaklık ve fan hızı yerine macOS ısı durumunu gösterir.
+
+## Dallar ve sürümler
+
+| Dal | Ne için | GitHub Actions ne yapar |
+| --- | --- | --- |
+| `develop` | Geliştirme. Pull request'ler buraya açılır. | Her push ve pull request'te derler ve kendi testlerini çalıştırır; her push'ta bir **Nabız Dev** uygulaması yükler. |
+| `main` | Yayın. Web sitesi de buradaki `docs/` klasöründen çıkar. | Üzerindeki `vX.Y` etiketi, elle onaydan sonra imzalı ve noter onaylı bir taslak sürüm hazırlar (evrensel zip ve SHA-256). |
+
+**Nabız Dev** ayrı ada, kimliğe ve veriye sahiptir; kurulu Nabız'ın yanında çalışır (`NABIZ_DEV=1 ./build.zsh`). Actions'tan inen kopya ad-hoc imzalıdır ve noter onayı yoktur: macOS, Sistem Ayarları → Gizlilik ve Güvenlik altında izin vermenizi ister, yeni derlemede tekrar sorabilir. Ayrıntı: [CHANGELOG.md](CHANGELOG.md) ve [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce).
 
 ## Katkı
 

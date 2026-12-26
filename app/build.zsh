@@ -1,9 +1,23 @@
 #!/bin/zsh
 # Varsayılan: doğrudan kullanım sürümü (Developer ID, SMC sıcaklık/fan istisnası, arm64).
 # NABIZ_APPSTORE=1: Mac App Store sürümü (SMC yok, evrensel ikili, Apple Distribution imzası, .pkg).
+# NABIZ_DEV=1: "Nabız Dev", kurulu asıl uygulamanın yanında çalışan ayrı kimlikli sürüm (build/dev/).
+# NABIZ_RELEASE=1: GitHub sürümü (evrensel ikili, Developer ID, güvenli zaman damgası; bkz. release.zsh).
+# NABIZ_CI=1: YALNIZ derleme ve test için ad-hoc imza. Dağıtılamaz; asıl uygulama kimliklerini kullanamaz.
 set -eu
 source_dir=${0:A:h}
 appstore=${NABIZ_APPSTORE:-0}
+dev=${NABIZ_DEV:-0}
+release=${NABIZ_RELEASE:-0}
+ci=${NABIZ_CI:-0}
+fail() { print -u2 -- "$1"; exit 1; }
+if [[ $release == 1 ]]; then
+  [[ $appstore != 1 && $dev != 1 && $ci != 1 && ${NABIZ_MIGRATION_BUILD:-0} != 1 ]] || fail "NABIZ_RELEASE=1 başka bir derleme türüyle birleştirilemez."
+fi
+[[ $dev != 1 || ($appstore != 1 && ${NABIZ_MIGRATION_BUILD:-0} != 1) ]] || fail "NABIZ_DEV=1, App Store veya geçiş derlemesiyle birleştirilemez."
+if [[ $ci == 1 ]]; then
+  [[ -z ${NABIZ_SIGN_IDENTITY:-} && -z ${NABIZ_BUNDLE_ID:-} && ${NABIZ_MIGRATION_BUILD:-0} != 1 ]] || fail "NABIZ_CI=1 imza kimliği, bundle id veya geçiş derlemesi kabul etmez."
+fi
 version=1.6
 build_number=12
 if [[ $appstore == 1 ]]; then
@@ -17,7 +31,23 @@ else
   architectures=(arm64)
   swift_options=()
 fi
-app_path="$output_dir/Nabiz.app"
+app_name=Nabız
+app_file=Nabiz.app
+if [[ $release == 1 ]]; then
+  output_dir=${NABIZ_BUILD_DIR:-"$source_dir/build/release"}
+  architectures=(arm64 x86_64)
+fi
+if [[ $dev == 1 ]]; then
+  output_dir=${NABIZ_BUILD_DIR:-"$source_dir/build/dev"}
+  bundle_id=local.nabiz.monitor.dev
+  app_name="Nabız Dev"
+  app_file="Nabiz Dev.app"
+elif [[ $ci == 1 ]]; then
+  output_dir=${NABIZ_BUILD_DIR:-"$source_dir/build/ci"}
+  bundle_id=local.nabiz.monitor.ci
+  app_name="Nabız CI"
+fi
+app_path="$output_dir/$app_file"
 entitlements="$source_dir/Nabiz.entitlements"
 if [[ ${NABIZ_MIGRATION_BUILD:-0} == 1 ]]; then
   [[ $appstore != 1 ]] || { print -u2 -- "Geçiş derlemesi App Store sürümüyle birlikte kullanılamaz."; exit 1; }
@@ -45,7 +75,7 @@ lipo -create "${slices[@]}" -output "$app_path/Contents/MacOS/Nabiz"
 # Arayüz Türkçe ve İngilizce: metinler kodda L(tr,en) ile; bu klasörler macOS'a ve App Store'a iki dili bildirir.
 for lang in en tr; do
   mkdir -p "$app_path/Contents/Resources/$lang.lproj"
-  print -r -- '"CFBundleDisplayName" = "Nabız";' > "$app_path/Contents/Resources/$lang.lproj/InfoPlist.strings"
+  print -r -- "\"CFBundleDisplayName\" = \"$app_name\";" > "$app_path/Contents/Resources/$lang.lproj/InfoPlist.strings"
 done
 cat > "$app_path/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,8 +83,8 @@ cat > "$app_path/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Nabiz</string>
 <key>CFBundleIdentifier</key><string>$bundle_id</string>
-<key>CFBundleName</key><string>Nabız</string>
-<key>CFBundleDisplayName</key><string>Nabız</string>
+<key>CFBundleName</key><string>$app_name</string>
+<key>CFBundleDisplayName</key><string>$app_name</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$build_number</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -70,7 +100,7 @@ cat > "$app_path/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-if [[ $appstore == 1 ]]; then
+if [[ $appstore == 1 && $ci != 1 ]]; then
   # Mac App Store: provisioning profile + Apple Distribution imzası + 3rd Party Mac Developer Installer ile .pkg.
   profile=${NABIZ_PROFILE:-}
   [[ -f "$profile" ]] || { print -u2 -- "NABIZ_PROFILE ile Mac App Store provisioning profile yolu verilmeli (.provisionprofile)."; exit 1; }
@@ -99,6 +129,20 @@ ENT
   exit 0
 fi
 
+if [[ $ci == 1 ]]; then
+  # CI ve Actions "Nabız Dev" paketi: koşucuda imza kimliği yok. Bu yol yalnız .ci ve .dev kimlikleriyle
+  # (ve App Store derleme denetimiyle) ad-hoc imzalar; aşağıdaki dağıtım yolundaki ad-hoc reddi değişmez.
+  # .ci paketi sandbox'sız imzalanır: yalnız --self-test içindir, arkasında kapsayıcı bırakmaz.
+  if [[ $dev == 1 ]]; then
+    codesign --force --options runtime --timestamp=none --sign - --entitlements "$entitlements" "$app_path"
+  else
+    codesign --force --sign - "$app_path"
+  fi
+  print -u2 -- "NABIZ_CI=1: ad-hoc imzalı test derlemesi, dağıtılamaz."
+  print -r -- "$app_path"
+  exit 0
+fi
+
 # Stable signing identity preserves the app/container identity across local updates.
 identity=${NABIZ_SIGN_IDENTITY:-}
 if [[ -z "$identity" ]]; then
@@ -107,5 +151,12 @@ if [[ -z "$identity" ]]; then
   identity=$identities[1]
 fi
 [[ "$identity" != "-" ]] || { print -u2 -- "Sandbox sürümü için sabit bir imza kimliği gerekli; ad-hoc imza kullanılmaz."; exit 1; }
-codesign --force --options runtime --timestamp=none --sign "$identity" --entitlements "$entitlements" "$app_path"
+timestamp=--timestamp=none
+if [[ $release == 1 ]]; then
+  # Notarization Developer ID imzası ve güvenli zaman damgası ister.
+  security find-identity -v -p codesigning | awk -v i="$identity" 'index($0,i) && /"Developer ID Application:/ {found=1} END {exit !found}' \
+    || fail "NABIZ_RELEASE=1 yalnız Developer ID Application kimliğiyle imzalar."
+  timestamp=--timestamp
+fi
+codesign --force --options runtime $timestamp --sign "$identity" --entitlements "$entitlements" "$app_path"
 print -r -- "$app_path"

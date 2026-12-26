@@ -28,7 +28,13 @@ Live graphs, two compact menu bar items, no data collection.</p>
 
 ## Install
 
-Nabız is coming to the Mac App Store. Until then, build it from source.
+### Mac App Store
+
+[**Download Nabız from the Mac App Store**](https://apps.apple.com/app/id6834947762). It is free and runs on macOS 13 Ventura or later, on Apple silicon and Intel.
+
+### Build from source
+
+The source build also reads CPU temperature and fan speed (see [Two flavors](#two-flavors)).
 
 **Requirements:** macOS 13 Ventura or later (Apple silicon or Intel), Xcode command line tools and a code signing identity. Sandboxed apps need a stable signing identity, so ad-hoc signing is refused.
 
@@ -68,6 +74,15 @@ Nabız reads system statistics through public APIs only: `host_statistics`, `sys
 | `app/check.zsh` | Signature, sandbox and live metric checks |
 
 Run the self tests with `build/Nabiz.app/Contents/MacOS/Nabiz --self-test` or the full check with `./check.zsh`.
+
+## Branches and releases
+
+| Branch | What it is | What GitHub Actions does |
+| --- | --- | --- |
+| `develop` | Development. Pull requests go here. | Builds and self-tests every push and pull request, and uploads a **Nabız Dev** app for each push. |
+| `main` | Production. Also serves the website from `docs/`. | A `vX.Y` tag on it makes a signed, notarized draft release (universal zip and SHA-256) after manual approval. |
+
+**Nabız Dev** has its own name, bundle identifier and data, so it runs next to your installed Nabız (`NABIZ_DEV=1 ./build.zsh`). The copy from Actions is ad-hoc signed and not notarized: macOS asks you to allow it under System Settings → Privacy & Security, and may ask again after a new build. See [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 
