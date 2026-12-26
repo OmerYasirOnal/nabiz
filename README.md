@@ -15,10 +15,10 @@ Live graphs, two compact menu bar items, no data collection.</p>
 
 ## Features
 
-- **System panel:** CPU usage with a live graph split into apps and system, memory, GPU, macOS thermal state, memory pressure, swap, free disk and the apps using the most CPU right now.
-- **Network panel:** download and upload on one mirrored graph, average and peak speed, traffic today and over the last 7 days.
-- **Optional history:** per-minute summaries kept for 14 days on your Mac, showing when it worked hardest and which apps were running.
-- **Compact menu bar items:** large rounded numbers with a thin load bar and fixed widths, so your menu bar never jumps. Show CPU, RAM or just a pulse icon.
+- **A plain answer first:** the panel opens with "Your Mac is doing fine", or what is wrong and what you can do about it. Processor, memory, graphics, heat, storage and the busiest apps follow, one easy line each.
+- **Network panel:** download and upload on one graph, with traffic today, over the last 7 days and this month.
+- **Optional history:** per-minute summaries kept for 14 days on your Mac, showing when it was under strain, why, and which apps were running.
+- **Yours to arrange:** choose what the menu bar and the panel show, and a light, dark or automatic look. Technical values wait under Details.
 - **Private:** fully sandboxed, no accounts, ads, analytics or network requests.
 - **Native and light:** Swift and AppKit, no dependencies. Turkish and English interface.
 
@@ -52,7 +52,7 @@ open build/Nabiz.app
 | | Built from source | Mac App Store |
 | --- | --- | --- |
 | CPU temperature and fan speed | Yes (temporary IOKit exception for the SMC) | No, shows macOS thermal state |
-| History metric | High fan time | Thermal pressure time |
+| Heat in history | High fan time | Thermal pressure time |
 | Architectures | Apple silicon | Universal |
 
 The App Store build is made with `NABIZ_APPSTORE=1 NABIZ_PROFILE=… ./build.zsh`.
@@ -66,6 +66,9 @@ Nabız reads system statistics through public APIs only: `host_statistics`, `sys
 | `app/main.swift` | Sampling loop, status items, popovers |
 | `app/MenuMeter.swift` | Menu bar item drawing |
 | `app/Panels.swift` | System and network panels, shared UI |
+| `app/Health.swift` | Turns measurements into the plain-language answer |
+| `app/Theme.swift` | Light and dark colors, shared controls |
+| `app/Welcome.swift` | First-run welcome |
 | `app/History.swift` | History window |
 | `app/Settings.swift` | Preferences, language helper `L(tr, en)` |
 | `app/Ledger.swift` | Local SQLite storage |

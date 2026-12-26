@@ -15,10 +15,10 @@ Canlı grafikler, menü çubuğunda iki küçük öğe, veri toplamaz.</p>
 
 ## Özellikler
 
-- **Sistem paneli:** uygulama ve sistem payı ayrı canlı işlemci grafiği, bellek, GPU, macOS ısı durumu, bellek baskısı, swap, boş disk ve şu an en çok işlemci kullanan uygulamalar.
-- **Ağ paneli:** indirme ve gönderme aynı grafikte, ortalama ve en yüksek hız, bugün ve son 7 günün trafiği.
-- **İsteğe bağlı geçmiş:** dakikalık özetler 14 gün Mac'inizde saklanır; ne zaman zorlandığını ve o sırada hangi uygulamaların çalıştığını gösterir.
-- **Az yer kaplar:** büyük, yuvarlak rakamlar, ince yük çubuğu ve sabit genişlik. CPU, RAM ya da yalnız nabız simgesi.
+- **Önce sade bir yanıt:** panel "Mac'iniz iyi durumda" diye ya da neyin sorun olduğunu ve ne yapabileceğinizi söyleyerek açılır. Ardından işlemci, bellek, grafik, ısı, disk ve en çok çalışan uygulamalar birer kolay satırda gelir.
+- **Ağ paneli:** indirme ve gönderme aynı grafikte; bugün, son 7 gün ve bu ayın trafiği.
+- **İsteğe bağlı geçmiş:** dakikalık özetler 14 gün Mac'inizde saklanır; ne zaman, neden zorlandığını ve o sırada hangi uygulamaların çalıştığını gösterir.
+- **Size göre:** menü çubuğunda ve panelde ne görüneceğini, açık, koyu ya da otomatik görünümü siz seçersiniz. Teknik değerler Ayrıntılar altında durur.
 - **Gizlilik:** tamamen sandbox içinde; hesap, reklam, analiz veya ağ isteği yok.
 - **Yerel ve hafif:** Swift ve AppKit, bağımlılık yok. Türkçe ve İngilizce arayüz.
 

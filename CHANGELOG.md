@@ -4,10 +4,18 @@ Changes you can notice as a user. Version numbers match `version=` in `app/build
 
 ## Unreleased
 
+- The panel now starts with a plain answer: your Mac is fine, or what is wrong and what you can do about it.
+- New, simpler look in light and dark; follow the system or choose one in Settings.
+- Choose what the menu bar and the panel show. Either menu bar item can be hidden.
+- Technical values moved under Details, each with a short explanation.
+- A short welcome screen for new installs. Your existing settings and history are kept.
+- History now also counts time when the processor was busy or memory ran short, not only heat.
+- Switch between the System and Network panels with one click.
 - Network panel: traffic this month and in total.
 - The network menu bar item can show download and upload together on two lines, now the default.
-- A setting turns the top CPU apps list on or off.
+- The list of busiest apps can be turned off.
 - Mac App Store version: may ask for a rating with the system dialog, only in a calm moment after you open the panel yourself.
+- Fixed: the list of busiest apps could occasionally miss a reading while other apps were starting.
 
 ## 1.6 - 2026-11-26
 
