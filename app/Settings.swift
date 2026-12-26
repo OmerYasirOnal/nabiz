@@ -25,8 +25,8 @@ enum Prefs {
     static var menuMode:Int { get{int("menuMode",0,[0,1,2])} set{store.set(newValue,forKey:"menuMode")} }
     /// 0 kapalı, 1 anlık hız, 2 bugünkü toplam.
     static var networkMode:Int { get{int("networkMode",1,[0,1,2])} set{store.set(newValue,forKey:"networkMode")} }
-    /// 0 baskın yön, 1 yalnız indirme, 2 yalnız gönderme.
-    static var networkDirection:Int { get{int("networkDirection",0,[0,1,2])} set{store.set(newValue,forKey:"networkDirection")} }
+    /// 0 baskın yön, 1 yalnız indirme, 2 yalnız gönderme, 3 ikisi birlikte.
+    static var networkDirection:Int { get{int("networkDirection",3,[0,1,2,3])} set{store.set(newValue,forKey:"networkDirection")} }
     static let intervals=[1,2,3,5]
     static var interval:Int { get{int("refreshInterval",3,intervals)} set{store.set(newValue,forKey:"refreshInterval")} }
     static var highlight:Bool { get{bool("highlight",true)} set{store.set(newValue,forKey:"highlight")} }
@@ -54,13 +54,14 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
 
     private let systemMode=PulseSegments(labels:[L("CPU","CPU"),L("RAM","RAM"),L("Simge","Icon")])
     private let networkMode=PulseSegments(labels:[L("Hız","Speed"),L("Bugün","Today"),L("Gizli","Off")])
-    private let direction=PulseSegments(labels:[L("Büyük olan","Higher"),"↓","↑"])
+    private let direction=PulseSegments(labels:[L("Büyük olan","Higher"),"↓","↑","↓↑"])
     private let alert=PulseSegments(labels:[L("Kapalı","Off")]+Prefs.thresholds.map{"\($0)%"})
     private let interval=PulseSegments(labels:Prefs.intervals.map{"\($0) "+L("sn","s")})
     private let login=PulseSwitch()
     private let loginNote=NSTextField(wrappingLabelWithString:"")
     private let showOnLaunch=PulseSwitch()
     private let history=PulseSwitch()
+    private let liveApps=PulseSwitch()
     private var directionRow:NSView!
     private let root=NSStackView()
 
@@ -75,8 +76,8 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         NSLayoutConstraint.activate([root.leadingAnchor.constraint(equalTo:background.leadingAnchor,constant:20),root.topAnchor.constraint(equalTo:background.topAnchor,constant:40),root.widthAnchor.constraint(equalToConstant:Self.width)])
 
         for control in [systemMode,networkMode,direction,alert,interval] {control.target=self;control.action=#selector(changed);}
-        for control in [login,showOnLaunch,history] {control.target=self}
-        showOnLaunch.action=#selector(changed);login.action=#selector(toggleLogin);history.action=#selector(toggleHistory)
+        for control in [login,showOnLaunch,history,liveApps] {control.target=self}
+        showOnLaunch.action=#selector(changed);liveApps.action=#selector(changed);login.action=#selector(toggleLogin);history.action=#selector(toggleHistory)
 
         let mark=NSImageView(image:NabizMark.image(size:24));mark.translatesAutoresizingMaskIntoConstraints=false
         NSLayoutConstraint.activate([mark.widthAnchor.constraint(equalToConstant:24),mark.heightAnchor.constraint(equalToConstant:24)])
@@ -94,6 +95,7 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         loginNote.font = .systemFont(ofSize:10.5);loginNote.textColor = .systemOrange
         root.addArrangedSubview(section(L("Genel","General"),[
             row(L("Yenileme","Refresh"),interval),
+            row(L("En çok CPU kullananlar","Top CPU apps"),liveApps),
             row(L("Girişte aç","Open at login"),login),
             loginNote,
             row(L("Açılışta paneli göster","Show panel at launch"),showOnLaunch),
@@ -143,6 +145,7 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         interval.selectedSegment=Prefs.intervals.firstIndex(of:Prefs.interval) ?? 2
         showOnLaunch.state=Prefs.showPanelOnLaunch ? .on:.off
         history.state=Prefs.historyEnabled ? .on:.off
+        liveApps.state=Prefs.liveApps ? .on:.off
         login.state=LoginItem.enabled || LoginItem.needsApproval ? .on:.off
         loginNote.stringValue=L("macOS onayı gerekiyor: Sistem Ayarları › Genel › Giriş Öğeleri.","macOS approval needed: System Settings › General › Login Items.")
         loginNote.isHidden = !LoginItem.needsApproval
@@ -164,6 +167,7 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         if alert.selectedSegment>0 {Prefs.cpuThreshold=Prefs.thresholds[alert.selectedSegment-1]}
         Prefs.interval=Prefs.intervals[max(0,min(Prefs.intervals.count-1,interval.selectedSegment))]
         Prefs.showPanelOnLaunch=showOnLaunch.state == .on
+        Prefs.liveApps=liveApps.state == .on
         load();onChange?()
     }
     @objc private func toggleHistory(){Prefs.historyEnabled=history.state == .on;onHistoryChange?(Prefs.historyEnabled)}

@@ -67,7 +67,7 @@ func drawMenuBar(highlight:Int?) {
 }
 var systemX:CGFloat=0,networkX:CGFloat=0
 let systemMeterShot:MenuMeter={let m=MenuMeter();m.metric="38%";m.level=38;return m}()
-let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=dominantTraffic(4_600_000,96_000);return m}()
+let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=pairTraffic(4_600_000,96_000);return m}()
 func background() {
     let rect=NSRect(x:0,y:0,width:W,height:H)
     NSGradient(colors:[NSColor(srgbRed:0.075,green:0.105,blue:0.155,alpha:1),NSColor(srgbRed:0.02,green:0.027,blue:0.045,alpha:1)])!.draw(in:rect,angle:-90)
@@ -132,7 +132,7 @@ func compose(_ name:String,title:String,subtitle:String,images:[NSBitmapImageRep
     NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"\(out)/\(name).png"))
 }
-let base=Snapshot(cpu:38,gpu:21,memoryValid:true,ramUsed:15.4*1073741824,ramTotal:24*1073741824,compressed:2.1*1073741824,swap:0.1*1073741824,pressure:1,temperature:nil,fans:[],diskFree:644.2*1073741824,download:4_600_000,upload:96_000,today:Traffic(received:3_400_000_000,sent:212_000_000),week:Traffic(received:18_900_000_000,sent:1_240_000_000),cpuUser:27,cpuSystem:11,sensors:false,liveApps:[AppLoad(name:"Xcode",cpu:142),AppLoad(name:"Safari",cpu:31),AppLoad(name:"Music",cpu:9)],storageError:nil,date:Date())
+let base=Snapshot(cpu:38,gpu:21,memoryValid:true,ramUsed:15.4*1073741824,ramTotal:24*1073741824,compressed:2.1*1073741824,swap:0.1*1073741824,pressure:1,temperature:nil,fans:[],diskFree:644.2*1073741824,download:4_600_000,upload:96_000,today:Traffic(received:3_400_000_000,sent:212_000_000),week:Traffic(received:18_900_000_000,sent:1_240_000_000),cpuUser:27,cpuSystem:11,sensors:false,liveApps:[AppLoad(name:"Xcode",cpu:142),AppLoad(name:"Safari",cpu:31),AppLoad(name:"Music",cpu:9)],storageError:nil,date:Date(),month:Traffic(received:42_000_000_000,sent:3_100_000_000),total:Traffic(received:188_000_000_000,sent:52_000_000_000),since:"2026-11-07")
 var traces=Traces()
 for i in 0..<60 {
     let w=sin(Double(i)/5)*0.5+0.5,n=Double((i*37)%11)/11

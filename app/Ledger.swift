@@ -3,6 +3,13 @@ import SQLite3
 import Darwin
 
 func saturatedSum(_ a:UInt64,_ b:UInt64)->UInt64 {let (value,overflow)=a.addingReportingOverflow(b);return overflow ? UInt64.max:value}
+/// Günlük kayıtların toplamı; `prefix` "yyyy-MM" verilirse yalnız o ay.
+func trafficSum(_ totals:[String:Traffic],prefix:String="")->Traffic {
+    totals.reduce(into:Traffic()) { sum,item in
+        guard item.key.hasPrefix(prefix) else {return}
+        sum.received=saturatedSum(sum.received,item.value.received);sum.sent=saturatedSum(sum.sent,item.value.sent)
+    }
+}
 func safeProcessName(_ name:String)->String {
     let clean=String(String.UnicodeScalarView(name.unicodeScalars.filter{!CharacterSet.controlCharacters.contains($0)})).prefix(64)
     return clean.isEmpty ? L("Adsız süreç","Unnamed process"):String(clean)

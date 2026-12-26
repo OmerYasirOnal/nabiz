@@ -21,10 +21,12 @@ final class MenuMeter: NSView {
     private static let valueFont=rounded(12,.semibold)
     private static let percentFont=rounded(8.5,.semibold)
     private static let unitFont=NSFont.systemFont(ofSize:7.5,weight:.semibold)
+    private static let pairFont=rounded(9.5,.semibold)
     private static func width(_ s:String,_ f:NSFont)->CGFloat {ceil(NSAttributedString(string:s,attributes:[.font:f]).size().width)}
     private static let metricWidth=width("100",valueFont)+width("%",percentFont)+3
     private static let networkWidth=max(width("99.9",valueFont),width("↓ MB/s",unitFont))+4
-    var preferredWidth:CGFloat { section == .network ? Self.networkWidth : (mode==2 || paused ? 16:Self.metricWidth) }
+    private static let pairWidth=width("↓ 99.9M",pairFont)+4
+    var preferredWidth:CGFloat { section == .network ? (traffic.contains("\n") ? Self.pairWidth:Self.networkWidth) : (mode==2 || paused ? 16:Self.metricWidth) }
 
     override func hitTest(_ point:NSPoint)->NSView? { nil }
     override func viewDidChangeEffectiveAppearance() { needsDisplay=true }
@@ -60,6 +62,12 @@ final class MenuMeter: NSView {
             return
         }
         let valueColor=paused ? secondary:foreground
+        let lines=traffic.split(separator:"\n").map(String.init)
+        if lines.count==2 {
+            centered(lines[0],font:Self.pairFont,color:valueColor,baseline:offset+12.5)
+            centered(lines[1],font:Self.pairFont,color:valueColor,baseline:offset+2)
+            return
+        }
         let parts=traffic.split(separator:" ",maxSplits:1).map(String.init)
         let direction=parts.count==2 ? parts[0]:""
         let amount=parts.count==2 ? parts[1]:traffic

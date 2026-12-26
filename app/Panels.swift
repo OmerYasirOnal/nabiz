@@ -375,6 +375,8 @@ final class SystemPanel: BasePanel {
         let appsStack=NSStackView(views:[appsTitle,appsBox]);appsStack.orientation = .vertical;appsStack.alignment = .leading;appsStack.spacing=8
         let surface=Surface();appsStack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(appsStack)
         NSLayoutConstraint.activate([appsStack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:12),appsStack.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-12),appsStack.topAnchor.constraint(equalTo:surface.topAnchor,constant:10),appsStack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-10),surface.widthAnchor.constraint(equalToConstant:Self.width)])
+        let scope=NSTextField(labelWithString:L("Yalnız sizin süreçleriniz; sistem süreçleri dahil değil.","Your processes only; system processes aren't included."))
+        scope.font = .systemFont(ofSize:9.5);scope.textColor=Vital.faint;appsStack.addArrangedSubview(scope)
         appsGroup=surface;content.addArrangedSubview(surface)
         let monitor=PillButton(title:L("Etkinlik Monitörü","Activity Monitor"),tip:L("macOS Etkinlik Monitörü'nü aç","Open macOS Activity Monitor"),target:self,action:#selector(openMonitor))
         addFooter(leading:[monitor])
@@ -399,7 +401,7 @@ final class SystemPanel: BasePanel {
         rows["pressure"]?.1.stringValue=pressureText(sample.pressure)
         rows["pressure"]?.1.textColor=sample.pressure==4 ? Vital.alert:sample.pressure==2 ? Vital.heat:Vital.text
         rows["swap"]?.1.stringValue="\(gib(sample.swap)) · \(gib(sample.compressed)) GiB"
-        rows["disk"]?.1.stringValue=sample.diskFree.map{"\(gib($0)) GiB"} ?? "—"
+        rows["disk"]?.1.stringValue=sample.diskFree.map{bytes(finiteCount($0))} ?? "—"
         rows["thermal"]?.0.isHidden = !sample.sensors
         rows["thermal"]?.1.stringValue=thermalText()
         appsGroup?.isHidden = !Prefs.liveApps
@@ -433,6 +435,7 @@ final class NetworkPanel: BasePanel {
     private let upValue=glowLabel("—",size:26,weight:.bold,color:Vital.up)
     private let trace=TraceView()
     private var stats:[String:(NSTextField,NSTextField)]=[:]
+    private var totalTitle:NSTextField?
     override func loadView() {
         makeView(title:"Nabız",subtitle:L("Ağ","Network"))
         let hero=Surface(radius:14)
@@ -452,12 +455,15 @@ final class NetworkPanel: BasePanel {
             ("peak",L("EN YÜKSEK","PEAK"),L("Nabız açıldığından beri ölçülen en yüksek hız.","Highest speed measured since Nabız opened.")),
             ("today",L("BUGÜN","TODAY"),L("Bugün Nabız açıkken geçen trafik. Önceki saatler geri getirilemez.","Traffic today while Nabız was open. Earlier hours can't be recovered.")),
             ("week",L("SON 7 GÜN","LAST 7 DAYS"),L("Bugün dahil son 7 gün; yalnız Nabız'ın açık olduğu süreler.","Last 7 days including today; only while Nabız was open.")),
+            ("month",L("BU AY","THIS MONTH"),L("Bu takvim ayında, yalnız Nabız açıkken.","This calendar month, only while Nabız was open.")),
+            ("total",L("TOPLAM","ALL TIME"),L("Kayıtlı tüm günlerin toplamı.","Sum of all recorded days.")),
         ]
         let tileWidth=(Self.width-8)/2
         var tiles:[NSView]=[]
         for (key,title,tip) in specs {
             let surface=Surface();surface.toolTip=tip
             let label=caps(title)
+            if key=="total" {totalTitle=label}
             let d=NSTextField(labelWithString:"—"),u=NSTextField(labelWithString:"—")
             d.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold);d.textColor=Vital.down
             u.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold);u.textColor=Vital.up
@@ -466,7 +472,7 @@ final class NetworkPanel: BasePanel {
             NSLayoutConstraint.activate([surface.widthAnchor.constraint(equalToConstant:tileWidth),stack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:11),stack.topAnchor.constraint(equalTo:surface.topAnchor,constant:9),stack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-9)])
             stats[key]=(d,u);tiles.append(surface)
         }
-        for pair in [Array(tiles[0..<2]),Array(tiles[2..<4])] {let line=NSStackView(views:pair);line.orientation = .horizontal;line.spacing=8;content.addArrangedSubview(line)}
+        for pair in stride(from:0,to:tiles.count,by:2).map({Array(tiles[$0..<$0+2])}) {let line=NSStackView(views:pair);line.orientation = .horizontal;line.spacing=8;content.addArrangedSubview(line)}
         let note=NSTextField(wrappingLabelWithString:L("Wi‑Fi ve Ethernet toplamı, yalnız Nabız açıkken.","Wi‑Fi and Ethernet combined, only while Nabız is open."))
         note.font = .systemFont(ofSize:9.5);note.textColor=Vital.faint
         note.widthAnchor.constraint(equalToConstant:Self.width).isActive=true
@@ -480,8 +486,15 @@ final class NetworkPanel: BasePanel {
         func put(_ key:String,_ d:String,_ u:String){stats[key]?.0.stringValue="↓ "+d;stats[key]?.1.stringValue="↑ "+u}
         put("average",spaced(traces.down.average),spaced(traces.up.average))
         put("peak",spaced(traces.peakDown),spaced(traces.peakUp))
-        put("today",compactBytes(sample.today.received),compactBytes(sample.today.sent))
-        put("week",compactBytes(sample.week.received),compactBytes(sample.week.sent))
+        put("today",bytes(sample.today.received),bytes(sample.today.sent))
+        put("week",bytes(sample.week.received),bytes(sample.week.sent))
+        put("month",bytes(sample.month.received),bytes(sample.month.sent))
+        put("total",bytes(sample.total.received),bytes(sample.total.sent))
+        let parser=DateFormatter();parser.locale=Locale(identifier:"en_US_POSIX");parser.dateFormat="yyyy-MM-dd"
+        if let first=sample.since.flatMap({parser.date(from:$0)}) {
+            let shown=DateFormatter();shown.locale=appLocale;shown.setLocalizedDateFormatFromTemplate("dMMM")
+            totalTitle?.attributedStringValue=caps(L("TOPLAM","ALL TIME")+" · "+upper(shown.string(from:first))).attributedStringValue
+        }
         showStatus(sample);fitSize()
     }
     private func spaced(_ value:Double?)->String {
@@ -565,4 +578,11 @@ final class PulseSegments: NSControl {
         selectedSegment=i;sendAction(action,to:target)
     }
     override func acceptsFirstMouse(for event:NSEvent?)->Bool{true}
+}
+
+/// Panel metni: sayı ile birim arasında boşluk ("3.4 GB").
+func bytes(_ count:UInt64)->String {
+    let text=compactBytes(count)
+    guard let index=text.firstIndex(where:{$0.isLetter}) else {return text}
+    return text[..<index]+" "+text[index...]
 }

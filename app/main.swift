@@ -25,6 +25,10 @@ struct Snapshot {
     var liveApps: [AppLoad]?
     var storageError: String?
     var date: Date
+    var month = Traffic()
+    var total = Traffic()
+    /// İlk kayıtlı gün (yyyy-MM-dd); "toplam" bu günden itibarendir.
+    var since: String?
 }
 
 func percent(_ value: Double?) -> String { value.map { String(format: "%.0f%%", $0) } ?? "—" }
@@ -50,6 +54,15 @@ func compactSpeed(_ value:Double?)->String {
     if index==3 {v=min(999,v)}
     let decimals=index==0 ? v>0 && v<9.95 : v<99.95
     return String(format:decimals ? "%.1f%@":"%.0f%@",v,units[index])
+}
+/// İki yön birlikte: menü çubuğunda iki kısa satır.
+func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
+    func one(_ value:Double?)->String {
+        guard let value,value.isFinite else {return "—"}
+        let text=total ? compactBytes(finiteCount(value)):compactSpeed(value).replacingOccurrences(of:"/s",with:"")
+        return String(text.dropLast()) // "MB" → "M": dar öğeye sığsın
+    }
+    return "↓ "+one(down)+"\n↑ "+one(up)
 }
 func dominantTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     let down=down.flatMap{$0.isFinite && $0>=0 ? $0:nil},up=up.flatMap{$0.isFinite && $0>=0 ? $0:nil}
@@ -169,8 +182,9 @@ final class Reader {
             guard let day=Calendar.current.date(byAdding:.day,value:-offset,to:now),let value=ledger?.totals[Ledger.day(day)] else {continue}
             week.received=saturatedSum(week.received,value.received);week.sent=saturatedSum(week.sent,value.sent)
         }
+        let totals=ledger?.totals ?? [:]
         let gpu = mb_gpu_read()
-        return Snapshot(cpu: cpu, gpu: gpu >= 0 ? gpu : nil, memoryValid: host.memory_valid, ramUsed: Double(host.ram_used), ramTotal: Double(host.ram_total), compressed: Double(host.ram_compressed), swap: Double(host.swap_used), pressure: Int(host.pressure), temperature: temperatures.max(), fans: fans, diskFree: diskFree, download: down, upload: up, today:today, week:week, cpuUser:user, cpuSystem:system, sensors:!temperatureKeys.isEmpty, liveApps:liveApps ? live:nil, storageError:ledger?.error, date: now)
+        return Snapshot(cpu: cpu, gpu: gpu >= 0 ? gpu : nil, memoryValid: host.memory_valid, ramUsed: Double(host.ram_used), ramTotal: Double(host.ram_total), compressed: Double(host.ram_compressed), swap: Double(host.swap_used), pressure: Int(host.pressure), temperature: temperatures.max(), fans: fans, diskFree: diskFree, download: down, upload: up, today:today, week:week, cpuUser:user, cpuSystem:system, sensors:!temperatureKeys.isEmpty, liveApps:liveApps ? live:nil, storageError:ledger?.error, date: now, month:trafficSum(totals,prefix:String(Ledger.day(now).prefix(7))), total:trafficSum(totals), since:totals.keys.min())
     }
 }
 
@@ -270,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let total=Prefs.networkMode==2
         var down=total ? last.map{Double($0.today.received)} : last?.download
         var up=total ? last.map{Double($0.today.sent)} : last?.upload
+        if Prefs.networkDirection==3 {return pairTraffic(down,up,total:total)}
         switch Prefs.networkDirection { case 1: up=nil; if down==nil && last != nil {down=0}; case 2: down=nil; if up==nil && last != nil {up=0}; default: break }
         if Prefs.networkDirection==2,let up {
             return "↑ "+(total ? compactBytes(finiteCount(up)):compactSpeed(up))
@@ -292,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menuMeter.mode=menuMode;menuMeter.metric=value;menuMeter.paused=paused;menuMeter.alert=hot && !paused
         if status.length != menuMeter.preferredWidth {status.length=menuMeter.preferredWidth}
         networkMeter.traffic=traffic;networkMeter.paused=paused
+        if networkStatus.length != networkMeter.preferredWidth {networkStatus.length=networkMeter.preferredWidth}
         if networkStatus.isVisible != (networkMode != 0) { networkStatus.isVisible=networkMode != 0 }
         let primary=paused ? L("Duraklatıldı","Paused"):menuMode==2 ? "Nabız":"\(menuMode==1 ? "RAM":"CPU") \(value)"
         status.button?.setAccessibilityValue(primary)
@@ -359,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             menu.addItem(choice(L("Anlık hız","Current speed"),1,Prefs.networkMode==1,#selector(changeNetwork(_:))))
             menu.addItem(choice(L("Bugünkü toplam","Today's total"),2,Prefs.networkMode==2,#selector(changeNetwork(_:))))
             menu.addItem(.separator())
-            for (index,title) in [L("Hangisi büyükse","Whichever is higher"),L("Yalnız indirme ↓","Download only ↓"),L("Yalnız gönderme ↑","Upload only ↑")].enumerated() {
+            for (index,title) in [L("Hangisi büyükse","Whichever is higher"),L("Yalnız indirme ↓","Download only ↓"),L("Yalnız gönderme ↑","Upload only ↑"),L("İkisi birlikte ↓↑","Both ↓↑")].enumerated() {
                 menu.addItem(choice(title,index,Prefs.networkDirection==index,#selector(changeDirection(_:))))
             }
             menu.addItem(.separator())
