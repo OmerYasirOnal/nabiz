@@ -23,6 +23,7 @@ func runSelfTests() throws {
     precondition(compactSpeed(800)=="0.8KB/s")
     precondition(pairTraffic(4_600_000,96_000)=="↓ 4.6M\n↑ 96K")
     precondition(pairTraffic(999_600,120_400_000)=="↓ 1.0M\n↑ 120M" && pairTraffic(0,1e18)=="↓ 0K\n↑ 999T")
+    precondition(dominantTraffic(38_400_000,2_000)=="↓ 38MB/s" && dominantTraffic(0,120)=="↓ 0KB/s" && dominantTraffic(3e9,1,total:true)=="↓ 3.0GB")
     let half=MenuMeter.cut([NSPoint(x:0,y:0),NSPoint(x:10,y:0),NSPoint(x:10,y:10)],0.75)
     precondition(half.count==3 && half[2]==NSPoint(x:10,y:5))
     let days=["2026-11-30":Traffic(received:5,sent:1),"2026-12-01":Traffic(received:7,sent:2),"2026-12-04":Traffic(received:11,sent:3)]
@@ -122,7 +123,7 @@ func runSelfTests() throws {
     precondition(corrected.down==100)
     precondition(saturatedSum(UInt64.max,1)==UInt64.max)
     precondition(compactSpeed(.nan)==noValue && dominantTraffic(.infinity,nil)==noValue)
-    precondition(dominantTraffic(Double(UInt64.max),0,total:true)=="↓ 999+TB")
+    precondition(dominantTraffic(Double(UInt64.max),0,total:true)=="↓ 999TB")
     precondition(safeProcessName("App\n\tTest")=="AppTest")
     let sideDir=directory.appendingPathComponent("sidecar-link")
     try FileManager.default.createDirectory(at:sideDir,withIntermediateDirectories:true)

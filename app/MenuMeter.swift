@@ -1,7 +1,7 @@
 import AppKit
 
 // Menü çubuğu öğeleri. Sistem: Nabız çizgisi, Mac çalıştıkça soldan sağa dolar; istenirse rakamlar da eklenir.
-// Ağ: indirme ve gönderme hızı iki kısa satırda. İkisi de her yeni ölçümde bir kez atar, arada durur (pil).
+// Ağ: o an hangi yön yüksekse onun hızı, renkli okuyla; istenirse iki yön iki satırda. İkisi de her yeni ölçümde bir kez atar, arada durur (pil).
 // Genişlik en geniş olası değere göre bir kez hesaplanır; rakamlar değişince öğe kaymaz.
 final class MenuMeter: NSView {
     enum Section { case metric, network }
@@ -51,8 +51,8 @@ final class MenuMeter: NSView {
     private static let pairFont=rounded(9.5,.semibold)
     private static func width(_ s:String,_ f:NSFont)->CGFloat {ceil(NSAttributedString(string:s,attributes:[.font:f]).size().width)}
     private static let metricWidth=width("100",valueFont)+width("%",percentFont)+3
-    private static let networkWidth=max(width("99.9",valueFont),width("↓ MB/s",unitFont))+4
-    private static let arrowWidth:CGFloat=10
+    private static let networkWidth=max(width("999",valueFont),unitArrow+width("MB/s",unitFont))+2
+    private static let arrowWidth:CGFloat=10,unitArrow:CGFloat=7
     private static let pairWidth=arrowWidth+max(width("999K",pairFont),width("9.9M",pairFont))+1
     private static let gap:CGFloat=7,symbolWidth:CGFloat=14,statusWidth:CGFloat=22
     private func width(_ item:Item)->CGFloat {item.kind == .status ? Self.statusWidth:Self.metricWidth+(labelled ? Self.symbolWidth:0)}
@@ -96,7 +96,11 @@ final class MenuMeter: NSView {
         let unitStart=amount.firstIndex(where:{$0.isLetter}) ?? amount.endIndex
         let number=String(amount[..<unitStart]),unit=String(amount[unitStart...])
         centered(number,font:Self.valueFont,color:valueColor,baseline:offset+9.5)
-        centered([direction,unit].filter{!$0.isEmpty}.joined(separator:" "),font:Self.unitFont,color:secondary,baseline:offset+1.25)
+        guard !direction.isEmpty else {return}
+        let label=NSAttributedString(string:unit,attributes:[.font:Self.unitFont,.foregroundColor:secondary])
+        let left=(bounds.width-Self.unitArrow-label.size().width)/2
+        label.draw(at:NSPoint(x:left+Self.unitArrow,y:offset+1.25+Self.unitFont.descender))
+        drawArrow(down:direction=="↓",active:!paused && hasTraffic,x:left+2.5,midY:offset+4,half:2.6)
     }
 
     private func centered(_ value:String,font:NSFont,color:NSColor,baseline:CGFloat) {
@@ -126,10 +130,10 @@ final class MenuMeter: NSView {
         (item.alert ? NSColor.systemOrange:Vital.cpu).setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
     }
     /// Renkli yön oku; veri akarken atışta yönüne doğru kayar, boşta soluktur.
-    private func drawArrow(down:Bool,active:Bool,x:CGFloat,midY:CGFloat) {
+    private func drawArrow(down:Bool,active:Bool,x:CGFloat,midY:CGFloat,half:CGFloat=3) {
         let sign:CGFloat=down ? -1:1,shift=active ? sign*CGFloat(sin(.pi*(progress ?? 0)))*0.7:0
-        let tip=NSPoint(x:x,y:midY+sign*3+shift),path=NSBezierPath()
-        path.move(to:NSPoint(x:x,y:midY-sign*3+shift));path.line(to:tip)
+        let tip=NSPoint(x:x,y:midY+sign*half+shift),path=NSBezierPath()
+        path.move(to:NSPoint(x:x,y:midY-sign*half+shift));path.line(to:tip)
         path.move(to:NSPoint(x:x-2.2,y:tip.y-sign*2.2));path.line(to:tip);path.line(to:NSPoint(x:x+2.2,y:tip.y-sign*2.2))
         path.lineWidth=1.5;path.lineCapStyle = .round;path.lineJoinStyle = .round
         (down ? Vital.down:Vital.up).withAlphaComponent(active ? 1:0.45).setStroke();path.stroke()

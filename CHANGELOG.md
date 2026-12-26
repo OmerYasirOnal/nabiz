@@ -13,7 +13,7 @@ Changes you can notice as a user. Version numbers match `version=` in `app/build
 - Switch between the System and Network panels with one click.
 - Network panel: traffic this month and in total.
 - New menu bar design: a pulse line that fills as your Mac works and beats with every reading. Numbers are optional.
-- The network menu bar item shows download and upload together, in less space.
+- The network menu bar item is smaller and shows whichever is higher, download or upload. It can also show both.
 - The list of busiest apps can be turned off.
 - Mac App Store version: may ask for a rating with the system dialog, only in a calm moment after you open the panel yourself.
 - Fixed: network totals could miss a moment each time 4 GB had passed.

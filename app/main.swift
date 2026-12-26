@@ -56,23 +56,21 @@ func compactSpeed(_ value:Double?)->String {
     let decimals=index==0 ? v>0 && v<9.95 : v<99.95
     return String(format:decimals ? "%.1f%@":"%.0f%@",v,units[index])
 }
-/// İki yön birlikte: menü çubuğunda iki kısa satır.
-func pairTraffic(_ down:Double?,_ up:Double?)->String {
-    // En çok üç rakam ve bir harf: "96K", "4.6M", "120M".
-    func one(_ value:Double?)->String {
-        guard let value,value.isFinite else {return noValue}
-        var v=max(0,value)/1000,index=0
-        while v>=999.5 && index<3 {v/=1000;index+=1}
-        return String(format:index>0 && v<9.95 ? "%.1f%@":"%.0f%@",min(999,v),["K","M","G","T"][index])
-    }
-    return "↓ "+one(down)+"\n↑ "+one(up)
+/// Menü çubuğu için en çok üç rakam ve bir harf: "96K", "4.6M", "120M".
+func shortTraffic(_ value:Double?)->String {
+    guard let value,value.isFinite else {return noValue}
+    var v=max(0,value)/1000,index=0
+    while v>=999.5 && index<3 {v/=1000;index+=1}
+    return String(format:index>0 && v<9.95 ? "%.1f%@":"%.0f%@",min(999,v),["K","M","G","T"][index])
 }
+/// İki yön birlikte: menü çubuğunda iki kısa satır.
+func pairTraffic(_ down:Double?,_ up:Double?)->String {"↓ "+shortTraffic(down)+"\n↑ "+shortTraffic(up)}
 func dominantTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     let down=down.flatMap{$0.isFinite && $0>=0 ? $0:nil},up=up.flatMap{$0.isFinite && $0>=0 ? $0:nil}
     guard down != nil || up != nil else{return noValue}
-    let received=down ?? 0,sent=up ?? 0,isUpload=sent>received
+    let received=down ?? 0,sent=up ?? 0,isUpload=sent>received && sent>=500 // Boştayken ok titremesin: indirme görünür.
     let value=max(received,sent)
-    return (isUpload ? "↑ ":"↓ ")+(total ? compactBytes(finiteCount(value)):compactSpeed(value))
+    return (isUpload ? "↑ ":"↓ ")+shortTraffic(value)+(total ? "B":"B/s")
 }
 
 func pressureText(_ value: Int) -> String {
@@ -297,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if Prefs.networkDirection==3 {return localNumber(pairTraffic(down,up))}
         switch Prefs.networkDirection { case 1: up=nil; if down==nil && last != nil {down=0}; case 2: down=nil; if up==nil && last != nil {up=0}; default: break }
         if Prefs.networkDirection==2,let up {
-            return localNumber("↑ "+(total ? compactBytes(finiteCount(up)):compactSpeed(up)))
+            return localNumber("↑ "+shortTraffic(up)+(total ? "B":"B/s"))
         }
         return localNumber(dominantTraffic(down,up,total:total))
     }

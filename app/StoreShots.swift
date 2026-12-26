@@ -66,7 +66,7 @@ func drawMenuBar(highlight:Int?) {
 }
 var systemX:CGFloat=0,networkX:CGFloat=0
 let systemMeterShot:MenuMeter={let m=MenuMeter();m.items=[.init(kind:.status,value:38)];return m}()
-let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=localNumber(pairTraffic(4_600_000,96_000));return m}()
+let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=localNumber(dominantTraffic(4_600_000,96_000));return m}()
 func background() {
     let rect=NSRect(x:0,y:0,width:W,height:H)
     NSGradient(colors:[NSColor(srgbRed:0.075,green:0.105,blue:0.155,alpha:1),NSColor(srgbRed:0.02,green:0.027,blue:0.045,alpha:1)])!.draw(in:rect,angle:-90)

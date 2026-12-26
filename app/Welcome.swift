@@ -7,7 +7,7 @@ final class WelcomeController:NSWindowController,NSWindowDelegate {
         let title:String,note:String,items:[MenuItem],network:Bool
         static var all:[Choice] {[
             Choice(title:L("Yalnız durum","Status only"),note:L("Mac çalıştıkça dolan bir çizgi. Dikkat gerekince turuncu olur.","A line that fills as your Mac works. It turns orange when something needs attention."),items:[.status],network:false),
-            Choice(title:L("Durum ve internet","Status and internet"),note:L("Yanında anlık indirme ve gönderme hızı.","Adds your current download and upload speed."),items:[.status],network:true),
+            Choice(title:L("Durum ve internet","Status and internet"),note:L("Yanında anlık internet hızı.","Adds your current internet speed."),items:[.status],network:true),
             Choice(title:L("Daha çok bilgi","More detail"),note:L("İşlemci ve bellek yüzdesi, internet hızı.","Processor and memory percentages, internet speed."),items:[.cpu,.memory],network:true),
         ]}
     }
@@ -66,7 +66,7 @@ private final class ChoiceCard: NSButton {
         setAccessibilityRole(.radioButton);setAccessibilityLabel(choice.title);setAccessibilityHelp(choice.note)
         let meter=MenuMeter();meter.items=choice.items.map{MenuMeter.Item(kind:$0,value:$0 == .memory ? 61:38)}
         var shown:[NSView]=[meter]
-        if choice.network {let net=MenuMeter();net.section = .network;net.traffic=localNumber(pairTraffic(4_600_000,96_000));shown.append(net)}
+        if choice.network {let net=MenuMeter();net.section = .network;net.traffic=localNumber(dominantTraffic(4_600_000,96_000));shown.append(net)}
         for view in shown {view.setContentHuggingPriority(.required,for:.horizontal);view.size(height:22)}
         let note=label(choice.note,Style.font(11.5),Vital.dim,wraps:true);note.preferredMaxLayoutWidth=215;note.size(width:215)
         let row=hstack([vstack([label(choice.title,Style.font(13,.medium)),note],spacing:1),spacer(),hstack(shown,spacing:8)],spacing:10)

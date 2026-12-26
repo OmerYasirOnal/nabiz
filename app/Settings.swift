@@ -69,7 +69,7 @@ enum Prefs {
     /// 0 kapalı, 1 anlık hız, 2 bugünkü toplam.
     static var networkMode:Int { get{int("networkMode",1,[0,1,2])} set{store.set(newValue,forKey:"networkMode")} }
     /// 0 baskın yön, 1 yalnız indirme, 2 yalnız gönderme, 3 ikisi birlikte.
-    static var networkDirection:Int { get{int("networkDirection",3,[0,1,2,3])} set{store.set(newValue,forKey:"networkDirection")} }
+    static var networkDirection:Int { get{int("networkDirection",0,[0,1,2,3])} set{store.set(newValue,forKey:"networkDirection")} }
     static let intervals=[1,2,3,5]
     static var interval:Int { get{int("refreshInterval",3,intervals)} set{store.set(newValue,forKey:"refreshInterval")} }
     static var highlight:Bool { get{bool("highlight",true)} set{store.set(newValue,forKey:"highlight")} }
