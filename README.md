@@ -28,7 +28,13 @@ Live graphs, two compact menu bar items, no data collection.</p>
 
 ## Install
 
-Nabız is coming to the Mac App Store. Until then, build it from source.
+### Mac App Store
+
+[**Download Nabız from the Mac App Store**](https://apps.apple.com/app/id6834947762). It is free and runs on macOS 13 Ventura or later, on Apple silicon and Intel.
+
+### Build from source
+
+The source build also reads CPU temperature and fan speed (see [Two flavors](#two-flavors)).
 
 **Requirements:** macOS 13 Ventura or later (Apple silicon or Intel), Xcode command line tools and a code signing identity. Sandboxed apps need a stable signing identity, so ad-hoc signing is refused.
 
