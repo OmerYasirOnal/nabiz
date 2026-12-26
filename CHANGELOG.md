@@ -15,6 +15,7 @@ Changes you can notice as a user. Version numbers match `version=` in `app/build
 - The network menu bar item can show download and upload together on two lines, now the default.
 - The list of busiest apps can be turned off.
 - Mac App Store version: may ask for a rating with the system dialog, only in a calm moment after you open the panel yourself.
+- Fixed: network totals could miss a moment each time 4 GB had passed.
 - Fixed: the list of busiest apps could occasionally miss a reading while other apps were starting.
 
 ## 1.6 - 2026-11-26

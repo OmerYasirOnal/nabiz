@@ -118,7 +118,8 @@ double mb_own_cpu_seconds(void) {
     return usage.ru_utime.tv_sec+usage.ru_utime.tv_usec/1e6+usage.ru_stime.tv_sec+usage.ru_stime.tv_usec/1e6;
 }
 
-// 64-bit counters, individually keyed by interface. Avoid VPN/bridge double counting.
+// The fields are 64 bit, but macOS hands apps values cut to 32 bits (they wrap every 4 GB)
+// and rounded to 1 KB; NetworkTracker handles the wrap. Individually keyed by interface. Avoid VPN/bridge double counting.
 int mb_interfaces(MBInterface *entries,int capacity) {
     int mib[]={CTL_NET,PF_ROUTE,0,AF_LINK,NET_RT_IFLIST2,0};size_t length=0;
     if(sysctl(mib,6,NULL,&length,NULL,0)!=0 || length>16*1024*1024) return -1;

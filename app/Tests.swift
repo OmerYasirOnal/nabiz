@@ -41,6 +41,14 @@ func runSelfTests() throws {
     let d=tracker.consume(["en1":Traffic(received:2,sent:1)],at:start.addingTimeInterval(12))
     precondition(d.received==0 && d.sent==0) // reset or interface recreation
     precondition(tracker.consume(["en1":Traffic(received:99999,sent:20)],at:start.addingTimeInterval(120)).received==0)
+    // Sayaç 4 GB'ta başa döner: ölçüm kaybolmaz. İki yön birden gerilerse sıfırlanmadır, sayılmaz.
+    var wrap=NetworkTracker();let top:UInt64=1<<32
+    _=wrap.consume(["en0":Traffic(received:top-1_000,sent:500)],at:start)
+    let wrapped=wrap.consume(["en0":Traffic(received:4_000,sent:700)],at:start.addingTimeInterval(2))
+    precondition(wrapped.received==5_000 && wrapped.sent==200)
+    let restart=wrap.consume(["en0":Traffic(received:10,sent:10)],at:start.addingTimeInterval(4))
+    precondition(restart.received==0 && restart.sent==0)
+    precondition(NetworkTracker.step(1_000,10,2)==0) // 2 saniyede 4 GB olamaz
     tracker.reset();precondition(tracker.consume(["en0":Traffic(received:99999,sent:20)],at:start.addingTimeInterval(123)).received==0)
 
     let directory=FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-tests-"+UUID().uuidString)
@@ -144,7 +152,7 @@ func runSelfTests() throws {
     do {_=try copyLegacyRecords(source:corruptDir.appendingPathComponent("metrics.sqlite3"),directory:directory.appendingPathComponent("bad-import"));preconditionFailure("Imported invalid bytes")} catch ImportFailure.invalidDatabase {}
     try runReviewPolicyTests()
     try runLoadHistoryTests()
-    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names, review timing and load history")
+    print("PASS: network deltas across the 4 GB counter wrap, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names, review timing and load history")
 }
 
 /// Puan isteği kararı: sabit tarihler, Gregoryen takvim ve UTC ile deterministik.

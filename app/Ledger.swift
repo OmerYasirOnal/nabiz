@@ -27,6 +27,14 @@ struct NetworkTracker {
     var time: Date?
     private var tick:TimeInterval?
     mutating func reset() { previous=nil; time=nil;tick=nil }
+    /// macOS bu sayaçları uygulamalara 32 bit verir: 4 GB'ta bir başa döner. Fark, 10 Gbit/sn'yi aşmıyorsa başa dönüş sayılır.
+    static func step(_ old:UInt64,_ new:UInt64,_ elapsed:Double)->UInt64 {
+        if new>=old {return new-old}
+        let span:UInt64=1<<32
+        guard old<span else {return 0}
+        let wrapped=span-old+new
+        return Double(wrapped)<=elapsed*1.25e9 ? wrapped:0
+    }
     mutating func consume(_ current: [String:Traffic]?, at now:Date,uptime:TimeInterval?=nil) -> NetworkDelta {
         guard let current=current else { reset(); return NetworkDelta() }
         defer { previous=current; time=now;tick=uptime }
@@ -36,8 +44,11 @@ struct NetworkTracker {
         var delta=NetworkDelta(seconds:elapsed)
         for (name,value) in current {
             guard let prior=old[name] else { continue }
-            if value.received>=prior.received { delta.received = saturatedSum(delta.received,value.received-prior.received) }
-            if value.sent>=prior.sent { delta.sent = saturatedSum(delta.sent,value.sent-prior.sent) }
+            // İki yön birden geriye giderse arayüz sıfırlanmıştır; tek yön gerilerse sayaç 4 GB'ta başa dönmüştür.
+            let restarted=value.received<prior.received && value.sent<prior.sent
+            guard !restarted else { continue }
+            delta.received = saturatedSum(delta.received,Self.step(prior.received,value.received,elapsed))
+            delta.sent = saturatedSum(delta.sent,Self.step(prior.sent,value.sent,elapsed))
         }
         return delta
     }
