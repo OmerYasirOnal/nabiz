@@ -1,0 +1,70 @@
+# Development checks. Pull requests and pushes to develop compile the app and run
+# its self tests; pushes to develop also upload a "Nabız Dev" build. The runner has
+# no signing identity, so these builds use NABIZ_CI=1 (ad-hoc, never a release).
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build + self-test
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: xcrun swiftc --version
+
+      - name: Script syntax
+        run: for script in app/*.zsh; do zsh -n "$script"; done
+
+      - name: Build and self-test
+        run: |
+          NABIZ_CI=1 ./app/build.zsh
+          app/build/ci/Nabiz.app/Contents/MacOS/Nabiz --self-test
+
+      - name: App Store variant still compiles (arm64 + x86_64)
+        run: NABIZ_CI=1 NABIZ_APPSTORE=1 ./app/build.zsh
+
+  dev-app:
+    name: Nabız Dev artifact
+    needs: build-and-test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build Nabız Dev
+        run: |
+          NABIZ_CI=1 NABIZ_DEV=1 ./app/build.zsh
+          app="app/build/dev/Nabiz Dev.app"
+          codesign --verify --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" \
+            = local.nabiz.monitor.dev
+          # Zipped here because artifacts drop the executable bit.
+          ditto -c -k --keepParent "$app" Nabiz-Dev.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Nabiz-Dev-${{ github.sha }}
+          path: Nabiz-Dev.zip
+          if-no-files-found: error
+          retention-days: 14
