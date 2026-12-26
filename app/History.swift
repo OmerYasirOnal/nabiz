@@ -4,29 +4,33 @@ import AppKit
 // fanlar (App Store sürümünde ısı baskısı) ne zaman yükseldi, ne kadar ağ kullanıldı, o sırada ne çalışıyordu.
 // Pencere yalnız açıkken var olur.
 
-/// Geçmişin "zorlanma" ölçütü. Doğrudan dağıtım sürümü fan RPM'i, Mac App Store sürümü (SMC yok) macOS ısı baskısını kullanır.
+/// Geçmişin "zorlanma" ölçütü: işlemci yoğun, bellek baskısı ya da ısı işareti. Isı işareti doğrudan dağıtımda
+/// fan devri, Mac App Store sürümünde (SMC yok) macOS ısı baskısıdır.
 enum HistoryTerms {
+    /// Bir ölçümün "işlemci yoğun" sayıldığı yük (yüzde).
+    static let busyCPU=80.0
+    static var tile:String {L("Zorlandığı süre","Time under strain")}
+    static var question:String {L("Mac'iniz ne zaman zorlandı?","When was your Mac under strain?")}
+    static var legend:String {L("zorlandı","strained")}
+    static var calm:String {L("Bu aralıkta Mac'iniz hiç zorlanmadı.","Your Mac was never under strain in this range.")}
+    static var apps:String {L("Zorlanırken çalışan uygulamalar","Apps running under strain")}
+    static var noApps:String {L("Bu sırada belirgin işlemci yükü olan uygulama ölçülmedi.","No app with a notable processor load was measured at the time.")}
+    static var record:String {L("Geçmişi kaydet","Record history")}
+    static var busy:String {L("işlemci yoğun","processor busy")}
+    static var tight:String {L("bellek baskısı","memory pressure")}
     #if NABIZ_APPSTORE
-    static var tile:String {L("Isınma süresi","Time spent hot")}
-    static var question:String {L("Mac'iniz ne zaman ısındı?","When did your Mac heat up?")}
-    static var legend:String {L("ısı baskısı","thermal pressure")}
-    static var tileTip:String {L("macOS ısı baskısının \"hafif artmış\" veya üstünde olduğu süre.","Time macOS thermal pressure was \"fair\" or higher.")}
-    static var calm:String {L("Bu aralıkta ısı baskısı hiç artmadı.","Thermal pressure never rose in this range.")}
-    static var apps:String {L("Isınırken çalışan uygulamalar","Apps running while it was hot")}
-    static var noApps:String {L("Isı baskısıyla aynı anda belirgin işlemci yükü ölçülmedi.","No notable CPU load was measured during thermal pressure.")}
-    static var record:String {L("Isı geçmişini kaydet","Record thermal history")}
-    static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: ısı baskısının ne zaman arttığını ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when thermal pressure rose and which apps were running.")}
+    static var heat:String {L("ısı baskısı","heat")}
+    static var tileTip:String {L("İşlemcinin %80 ve üstünde olduğu, belleğin zorlandığı ya da macOS ısı baskısının arttığı süre.","Time the processor was at 80% or more, memory was under pressure, or macOS reported heat.")}
+    static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: işlemcinin, belleğin ya da ısının ne zaman zorlandığını ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when the processor, memory or heat was under strain and which apps were running.")}
     #else
-    static var tile:String {L("Yüksek fan süresi","Time at high fan speed")}
-    static var question:String {L("Fanlar ne zaman yüksek döndü?","When did the fans run high?")}
-    static var legend:String {L("yüksek fan","high fan")}
-    static var tileTip:String {L("En az bir fanın 3500 RPM ve üstünde döndüğü süre.","Time at least one fan ran at 3500 RPM or more.")}
-    static var calm:String {L("Bu aralıkta fanlar hiç yüksek dönmedi.","The fans never ran high in this range.")}
-    static var apps:String {L("Fanlar yüksekken çalışan uygulamalar","Apps running while fans were high")}
-    static var noApps:String {L("Yüksek fanla aynı anda belirgin işlemci yükü ölçülmedi.","No notable CPU load was measured while the fans were high.")}
-    static var record:String {L("Isı ve fan geçmişini kaydet","Record thermal and fan history")}
-    static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: fanların ne zaman yükseldiğini, en yüksek sıcaklığı ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when the fans ran high, the peak temperature and which apps were running.")}
+    static var heat:String {L("yüksek fan","high fan")}
+    static var tileTip:String {L("İşlemcinin %80 ve üstünde olduğu, belleğin zorlandığı ya da bir fanın 3500 devir ve üstünde döndüğü süre.","Time the processor was at 80% or more, memory was under pressure, or a fan ran at 3500 RPM or more.")}
+    static var empty:String {L("Kayıt kapalı. Açarsanız Nabız dakikada bir kısa özet tutar: işlemcinin, belleğin ya da fanların ne zaman zorlandığını, en yüksek sıcaklığı ve o sırada hangi uygulamaların çalıştığını burada görürsünüz.","Recording is off. Turn it on and Nabız keeps a short summary every minute: see here when the processor, memory or fans were under strain, the peak temperature and which apps were running.")}
     #endif
+    /// Nedenlerin süreleri: "işlemci yoğun 40 dk · bellek baskısı 6 dk". Aynı ana denk gelenler toplamı aşabilir.
+    static func reasons(busy:Double,tight:Double,heat:Double,separator:String=" · ")->String {
+        [(Self.busy,busy),(Self.tight,tight),(Self.heat,heat)].filter{$0.1>0}.map{"\($0.0) \(historyDuration($0.1))"}.joined(separator:separator)
+    }
 }
 
 func historyDuration(_ seconds:Double)->String {
@@ -59,7 +63,7 @@ final class BarChart: NSView {
     }
     private var scale:Double {
         switch mode {
-        case .strain: return max(hourly ? 600:3600,buckets.map{$0.high}.max() ?? 0)
+        case .strain: return max(hourly ? 600:3600,buckets.map{$0.strain}.max() ?? 0)
         case .traffic: return max(1_000_000,Double(buckets.map{max($0.traffic?.received ?? 0,$0.traffic?.sent ?? 0)}.max() ?? 0))
         }
     }
@@ -70,8 +74,8 @@ final class BarChart: NSView {
             Vital.line.withAlphaComponent(0.45).setFill();NSBezierPath(roundedRect:rect,xRadius:r,yRadius:r).fill()
             switch mode {
             case .strain:
-                if bucket.high>0 {
-                    let h=max(4,rect.height*CGFloat(min(1,bucket.high/top)))
+                if bucket.strain>0 {
+                    let h=max(4,rect.height*CGFloat(min(1,bucket.strain/top)))
                     let bar=NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:h)
                     Vital.heat.setFill();NSBezierPath(roundedRect:bar,xRadius:r,yRadius:r).fill()
                 } else if bucket.seconds>0 {
@@ -112,7 +116,7 @@ final class BarChart: NSView {
             return t.received+t.sent==0 ? "\(head)\n"+L("Ölçüm yok","No data"):"\(head)\n↓ \(compactBytes(t.received))   ↑ \(compactBytes(t.sent))"
         }
         guard bucket.seconds>0 else {return "\(head)\n"+L("Nabız kapalıydı ya da kayıt yoktu","Nabız was closed or not recording")}
-        var lines=[head,bucket.high>0 ? "\(HistoryTerms.legend.capitalized(with:appLocale)): \(historyDuration(bucket.high))":L("Sakin","Calm")]
+        var lines=[head,bucket.strain>0 ? HistoryTerms.reasons(busy:bucket.busy,tight:bucket.tight,heat:bucket.high,separator:"\n"):L("Sakin","Calm")]
         if let t=bucket.maxTemp {lines.append(String(format:L("En sıcak çekirdek: %.0f°C","Hottest core: %.0f°C"),t))}
         return lines.joined(separator:"\n")
     }
@@ -123,7 +127,7 @@ final class BarChart: NSView {
     private func updateAccessibility() {
         setAccessibilityElement(true);setAccessibilityRole(.image)
         setAccessibilityLabel(mode == .traffic ? L("Günlük ağ kullanımı grafiği","Daily network usage chart"):(hourly ? L("Saat saat zorlanma grafiği","Hourly load chart"):L("Gün gün zorlanma grafiği","Daily load chart")))
-        setAccessibilityValue(mode == .traffic ? "\(buckets.count) "+L("gün","days"):"\(buckets.filter{$0.high>0}.count) "+L("dilimde","slots with")+" \(HistoryTerms.legend)")
+        setAccessibilityValue(mode == .traffic ? "\(buckets.count) "+L("gün","days"):"\(buckets.filter{$0.strain>0}.count) "+L("dilimde","slots with")+" \(HistoryTerms.legend)")
     }
 }
 
@@ -155,6 +159,7 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
     private let network=SummaryTile(L("Ağ","Network"),color:Vital.down)
     private let chart=BarChart()
     private let answer=NSTextField(wrappingLabelWithString:"")
+    private let reasons=NSTextField(wrappingLabelWithString:"")
     private let legend=NSTextField(labelWithString:"")
     private var chartGroup:NSView!
     private var emptyGroup:NSView!
@@ -202,9 +207,10 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
 
         // Zorlanma grafiği
         answer.font = .systemFont(ofSize:13,weight:.semibold);answer.textColor=Vital.text
+        reasons.font = .systemFont(ofSize:12);reasons.textColor=Vital.dim
         legend.attributedStringValue=Self.legendText()
         chart.mode = .strain
-        chartGroup=Self.section(HistoryTerms.question,[answer,chart,legend],width:width)
+        chartGroup=Self.section(HistoryTerms.question,[answer,reasons,chart,legend],width:width)
         root.addArrangedSubview(chartGroup)
 
         // Kayıt kapalıyken sade açıklama
@@ -236,7 +242,7 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         status.font = .systemFont(ofSize:11.5);status.textColor=Vital.alert
         root.addArrangedSubview(status)
         for view in [head,tiles,chartGroup!,emptyGroup!,netGroup!,appsGroup!,record,status] {view.widthAnchor.constraint(equalToConstant:width).isActive=true}
-        for view in [answer,chart,legend,emptyText,netChart,appsList,note] {view.widthAnchor.constraint(equalToConstant:width-28).isActive=true}
+        for view in [answer,reasons,chart,legend,emptyText,netChart,appsList,note] {view.widthAnchor.constraint(equalToConstant:width-28).isActive=true}
     }
     required init?(coder:NSCoder){fatalError()}
 
@@ -263,8 +269,8 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         let days=selectedDays,hasData=data.minutes>0
         let span=days==1 ? L("Bugün","Today"):L("Son \(days) gün","Last \(days) days")
         if hasData {
-            let share=data.seconds>0 ? data.highSeconds/data.seconds*100:0
-            strain.set(historyDuration(data.highSeconds),data.highSeconds>0 ? String(format:L("ölçülen sürenin %%%.0f'i","%.0f%% of measured time"),share):L("hiç olmadı","never"),color:data.highSeconds>0 ? Vital.heat:Vital.cpu)
+            let share=data.seconds>0 ? data.strainSeconds/data.seconds*100:0
+            strain.set(historyDuration(data.strainSeconds),data.strainSeconds>0 ? String(format:L("ölçülen sürenin %%%.0f'i","%.0f%% of measured time"),share):L("hiç olmadı","never"),color:data.strainSeconds>0 ? Vital.heat:Vital.cpu)
             hottest.set(data.maxTemp.map{String(format:"%.0f°C",$0)} ?? "—",L("en sıcak çekirdek","hottest core"),color:(data.maxTemp ?? 0)>=90 ? Vital.alert:Vital.heat)
         } else {
             strain.set("—",recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"),color:Vital.heat)
@@ -277,11 +283,12 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         if !hasData && recording {
             chartGroup.isHidden=false
             answer.stringValue=L("İlk özetler birkaç dakika içinde görünür.","The first summaries appear within a few minutes.")
-        } else if data.highSeconds>0 {
-            answer.stringValue="\(span) "+L("toplam","total")+" \(historyDuration(data.highSeconds))"+(data.busiest.map{" · "+L("en yoğun","busiest")+" \($0)"} ?? "")
+        } else if data.strainSeconds>0 {
+            answer.stringValue="\(span) "+L("toplam","total")+" \(historyDuration(data.strainSeconds))"+(data.busiest.map{" · "+L("en yoğun","busiest")+" \($0)"} ?? "")
         } else {
             answer.stringValue=HistoryTerms.calm
         }
+        reasons.stringValue=HistoryTerms.reasons(busy:data.busySeconds,tight:data.tightSeconds,heat:data.highSeconds);reasons.isHidden=reasons.stringValue.isEmpty
         chart.hourly=data.hourly;chart.buckets=data.buckets
         chart.isHidden = !hasData;legend.isHidden = !hasData
 

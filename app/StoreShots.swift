@@ -151,12 +151,21 @@ for i in 0..<60 {
     let w=sin(Double(i)/5)*0.5+0.5,n=Double((i*37)%11)/11
     var t=base;t.cpu=18+w*22+n*8+(i>46 ? 14:0);t.gpu=10+w*14+n*4;t.ramUsed=(14.8+Double(i)/100)*1073741824
     t.download=400_000+w*1_800_000+(i>44 ? 2_600_000:0)+n*300_000;t.upload=40_000+w*50_000+n*20_000
-    traces.add(t)
+    traces.add(i==59 ? base:t) // Son ölçüm paneldeki anlık değerle aynıdır; en yüksek hız anlık hızın altında kalamaz.
 }
 let s=base
 func rep2x(_ make:()->NSBitmapImageRep)->NSBitmapImageRep { make() } // ekran 2x olduğundan cacheDisplay zaten 2x üretir
 let sys=SystemPanel();_ = sys.view;sys.update(s,traces:traces)
 let net=NetworkPanel();_ = net.view;net.update(s,traces:traces)
+var hist=HistorySummary();hist.hourly=true;hist.minutes=600
+let cal=Calendar.current;let dayStart=cal.startOfDay(for:Date())
+for h in 0..<24 {
+    var b=HistoryBucket(start:cal.date(byAdding:.hour,value:h,to:dayStart)!)
+    if h>=8 && h<=19 { b.seconds=Double(3000+(h*331)%600); b.busy=h>=13 && h<=16 ? Double(400+(h*97)%700):0; b.tight=h==15 ? 240:0; b.high=h==14 || h==15 ? 300:0; b.strain=max(b.busy,b.high) }
+    hist.buckets.append(b);hist.seconds+=b.seconds;hist.highSeconds+=b.high;hist.busySeconds+=b.busy;hist.tightSeconds+=b.tight;hist.strainSeconds+=b.strain
+}
+hist.busiest="14:00–15:00";hist.traffic=Traffic(received:3_400_000_000,sent:212_000_000)
+hist.applications=sampleApps(48,14,6)
 if viewsOnly {
     // Yalnız görünümler: seçili yön (--look), açık ve koyu, ayrı PNG'ler.
     Prefs.networkMode=1
@@ -171,6 +180,7 @@ if viewsOnly {
         save(panel(NetworkPanel()){$0.update(base,traces:traces)},"network")
         save(windowRep(SettingsController().window!,dark:dark),"settings")
         save(windowRep(WelcomeController().window!,dark:dark),"welcome")
+        let past=HistoryController();past.display(hist,recording:true);save(windowRep(past.window!,dark:dark),"history")
         Prefs.panelDetails=true
         save(panel(SystemPanel()){$0.update(base,traces:traces)},"details")
         Prefs.panelDetails=false
@@ -179,15 +189,6 @@ if viewsOnly {
     exit(0)
 }
 let settings=SettingsController()
-var hist=HistorySummary();hist.hourly=true;hist.minutes=600
-let cal=Calendar.current;let dayStart=cal.startOfDay(for:Date())
-for h in 0..<24 {
-    var b=HistoryBucket(start:cal.date(byAdding:.hour,value:h,to:dayStart)!)
-    if h>=8 && h<=19 { b.seconds=Double(3000+(h*331)%600); b.high=h>=13 && h<=16 ? Double(400+(h*97)%700):0 }
-    hist.buckets.append(b);hist.seconds+=b.seconds;hist.highSeconds+=b.high
-}
-hist.busiest="14:00–15:00";hist.traffic=Traffic(received:3_400_000_000,sent:212_000_000)
-hist.applications=[AppLoad(name:"Xcode",cpu:168),AppLoad(name:"Final Cut Pro",cpu:121),AppLoad(name:"Safari",cpu:44),AppLoad(name:"Music",cpu:12)]
 let history=HistoryController();history.display(hist,recording:true)
 compose("01",title:L("Mac'inizin nabzı, menü çubuğunda","Your Mac's pulse, in the menu bar"),subtitle:L("İşlemci, bellek, GPU ve ısı tek bakışta, canlı grafiklerle.","CPU, memory, GPU and thermal state at a glance, with live graphs."),images:[panelRep(sys,dark:true)],menuHighlight:0)
 compose("02",title:L("İndirme ve gönderme, ayrı ayrı","Download and upload, side by side"),subtitle:L("Canlı hız grafiği, bugün ve son 7 günün trafiği.","A live speed graph plus today's and the last 7 days' traffic."),images:[panelRep(net,dark:true)],menuHighlight:1)

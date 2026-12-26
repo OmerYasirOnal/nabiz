@@ -10,6 +10,8 @@ struct PanelActions {
     var settings:()->Void={}
     var pause:()->Void={}
     var quit:()->Void={}
+    /// Öteki paneli açar; menü çubuğunda tek öğe varken de iki panele ulaşılır.
+    var open:(_ network:Bool)->Void={_ in}
 }
 
 /// Sabit kapasiteli, yalnız bellekte tutulan ölçüm izi.
@@ -262,6 +264,7 @@ class BasePanel: NSViewController {
             content.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:look.inset),content.topAnchor.constraint(equalTo:header.bottomAnchor,constant:headerGap),
             content.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-Self.bottomInset)])
     }
+    var isNetwork:Bool {false}
     func addFooter() {
         problem.isHidden=true;problem.size(width:Self.width);content.addArrangedSubview(problem)
         let history=PillButton(title:L("Geçmiş","History"),tip:L("Geçmiş penceresini aç","Open the History window"),kind:.quiet,target:self,action:#selector(openHistory))
@@ -269,8 +272,9 @@ class BasePanel: NSViewController {
         let pause=PillButton(symbol:"pause.fill",tip:L("İzlemeyi duraklat","Pause monitoring"),kind:.quiet,target:self,action:#selector(togglePause))
         let settings=PillButton(symbol:"gearshape",tip:L("Ayarlar","Settings"),kind:.quiet,target:self,action:#selector(openSettings))
         let quit=PillButton(symbol:"power",tip:L("Nabız'dan çık","Quit Nabız"),kind:.quiet,target:self,action:#selector(quitApp))
+        let other=PillButton(title:isNetwork ? L("Sistem","System"):L("Ağ","Network"),tip:isNetwork ? L("Sistem paneline geç","Switch to the system panel"):L("Ağ paneline geç","Switch to the network panel"),kind:.quiet,target:self,action:#selector(openOther))
         pauseButton=pause;detailsButton=details
-        let bar=hstack([details,history,spacer(),pause,settings,quit],spacing:2).size(width:Self.width)
+        let bar=hstack([other,history,details,spacer(),pause,settings,quit],spacing:2).size(width:Self.width)
         if look == .strip {content.addArrangedSubview(vstack([hairline(width:Self.width),bar],spacing:8))} else {content.addArrangedSubview(bar)}
         setPaused(paused);applyDetails(Prefs.panelDetails);ready=true
     }
@@ -296,6 +300,7 @@ class BasePanel: NSViewController {
         if abs(size.height-preferredContentSize.height)>0.5 || preferredContentSize.width != size.width {preferredContentSize=size}
     }
     @objc private func toggleDetails(){Prefs.panelDetails.toggle();applyDetails(Prefs.panelDetails);fitSize()}
+    @objc private func openOther(){actions.open(!isNetwork)}
     @objc private func openHistory(){actions.history()}
     @objc private func openSettings(){actions.settings()}
     @objc private func togglePause(){actions.pause()}
@@ -440,6 +445,7 @@ private final class PeriodView: NSView {
 }
 
 final class NetworkPanel: BasePanel {
+    override var isNetwork:Bool {true}
     private var header:StatusHeader!
     private let downValue:NSTextField,upValue:NSTextField
     private let downTrace=TraceView(),upTrace=TraceView()

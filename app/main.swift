@@ -176,7 +176,7 @@ final class Reader {
         #else
         let high=fans.contains{($0.0 ?? 0)>=3500}
         #endif
-        ledger?.record(at:now,elapsed:traffic.seconds,high:high,temperature:temperatures.max(),apps:apps,enabled:historyEnabled)
+        ledger?.record(at:now,elapsed:traffic.seconds,high:high,temperature:temperatures.max(),apps:apps,enabled:historyEnabled,busy:(cpu ?? 0)>=HistoryTerms.busyCPU,tight:host.memory_valid && host.pressure>=2)
         ledger?.flushIfNeeded(uptime:uptime)
         let today=ledger?.totals[Ledger.day(now)] ?? Traffic()
         var week=Traffic()
@@ -211,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var welcomeWindow:WelcomeController?
     var lastHistoryRefresh=Date.distantPast
     private let launchDate=Date()
+    private var verdict:Verdict?
     private var quiet:Bool { CommandLine.arguments.contains("--benchmark") || CommandLine.arguments.contains("--menu-layout") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -226,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         networkMeter.section = .network
         networkStatus=makeStatus(networkMeter,name:"NabizNetwork",label:L("Nabız · ağ kullanımı","Nabız · network usage"))
         status=makeStatus(menuMeter,name:"NabizSystem",label:L("Nabız · sistem kullanımı","Nabız · system usage"))
-        let actions=PanelActions(history:{[weak self] in self?.showHistory()},settings:{[weak self] in self?.showSettings()},pause:{[weak self] in self?.togglePause()},quit:{NSApp.terminate(nil)})
+        let actions=PanelActions(history:{[weak self] in self?.showHistory()},settings:{[weak self] in self?.showSettings()},pause:{[weak self] in self?.togglePause()},quit:{NSApp.terminate(nil)},open:{[weak self] network in DispatchQueue.main.async{self?.showPanel(network:network)}})
         for (popover,panel) in [(systemPopover,systemPanel as BasePanel),(networkPopover,networkPanel as BasePanel)] {
             panel.actions=actions;popover.contentViewController=panel;popover.behavior = .transient;popover.animates=false;popover.delegate=self
         }
@@ -301,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func renderStatus() {
         let items=Prefs.menuItems,networkMode=Prefs.networkMode
         let load=Health.sustained(traces.cpu.values,interval:Prefs.interval)
-        let verdict=last.map{Health.evaluate($0,sustainedCPU:load,apps:[],thermal:thermalLevel(),threshold:Prefs.loadThreshold)}
+        verdict=last.map{Health.evaluate($0,sustainedCPU:load,apps:[],thermal:thermalLevel(),threshold:Prefs.loadThreshold)}
         let ram=last.flatMap{$0.memoryValid && $0.ramTotal>0 ? $0.ramUsed/$0.ramTotal*100:nil}
         let warn=Prefs.highlight && !paused
         menuMeter.items=items.map { item in
@@ -378,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         StoreReview.recordUsage()
         DispatchQueue.main.asyncAfter(deadline:.now()+2.5) { [weak self] in
             guard let self=self,popover.isShown,let sample=self.last else {return}
-            let alerting=self.menuMeter.alert || (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold) || sample.pressure>=2 || thermalLevel()>=2
+            let alerting=self.menuMeter.alert || (self.verdict?.severity ?? .calm) > .calm || (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold) || sample.pressure>=2 || thermalLevel()>=2
             StoreReview.requestIfAppropriate(moment:ReviewMoment(userOpenedPanel:true,sessionSeconds:Date().timeIntervalSince(self.launchDate),alerting:alerting,paused:self.paused,storageError:sample.storageError != nil))
         }
     }

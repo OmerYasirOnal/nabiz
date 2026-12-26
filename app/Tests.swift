@@ -143,7 +143,8 @@ func runSelfTests() throws {
     do {_=try copyLegacyRecords(source:source,directory:importedDir);preconditionFailure("Import overwrote a database")} catch ImportFailure.destinationExists {}
     do {_=try copyLegacyRecords(source:corruptDir.appendingPathComponent("metrics.sqlite3"),directory:directory.appendingPathComponent("bad-import"));preconditionFailure("Imported invalid bytes")} catch ImportFailure.invalidDatabase {}
     try runReviewPolicyTests()
-    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names and review timing")
+    try runLoadHistoryTests()
+    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names, review timing and load history")
 }
 
 /// Puan isteği kararı: sabit tarihler, Gregoryen takvim ve UTC ile deterministik.

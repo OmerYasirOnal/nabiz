@@ -79,9 +79,11 @@ final class ProcessSampler {
 struct HistoryBucket {
     var start:Date;var seconds:Double=0;var high:Double=0;var maxTemp:Double?
     var traffic:Traffic?
+    /// İşlemci yoğun, bellek baskısı ve bunların ya da ısının/fanın birleşimi (saniye). Eski kayıtlarda yalnız `high` bilinir.
+    var busy:Double=0;var tight:Double=0;var strain:Double=0
 }
 struct HistorySummary {
-    var seconds:Double=0;var highSeconds:Double=0;var maxTemp:Double?
+    var seconds:Double=0;var highSeconds:Double=0;var busySeconds:Double=0;var tightSeconds:Double=0;var strainSeconds:Double=0;var maxTemp:Double?
     var applications:[AppLoad]=[];var minutes=0;var busiest:String?;var storageError:String?
     /// 24 hourly buckets for one day, otherwise one bucket per local day.
     var buckets:[HistoryBucket]=[];var hourly=true
@@ -89,7 +91,7 @@ struct HistorySummary {
     var traffic=Traffic()
 }
 private struct MinuteRecord {
-    var seconds=0.0, high=0.0, temperature:Double?
+    var seconds=0.0, high=0.0, busy=0.0, tight=0.0, strain=0.0, temperature:Double?
     var apps:[String:Double]=[:], samples:[String:Int]=[:]
 }
 
@@ -132,6 +134,8 @@ final class Ledger {
             try execute("PRAGMA trusted_schema=OFF")
             try execute("CREATE TABLE IF NOT EXISTS traffic(day TEXT PRIMARY KEY, received INTEGER NOT NULL, sent INTEGER NOT NULL)")
             try execute("CREATE TABLE IF NOT EXISTS minutes(time INTEGER PRIMARY KEY, seconds REAL, high REAL, temp REAL, apps TEXT)")
+            // Ayrı tablo: 1.6 `minutes` satırlarını sütun adı vermeden yazar; oraya sütun eklemek eski sürüme dönüşü bozardı.
+            try execute("CREATE TABLE IF NOT EXISTS load(time INTEGER PRIMARY KEY, seconds REAL, busy REAL, tight REAL, strain REAL)")
             let statement=try prepare("SELECT day,received,sent FROM traffic ORDER BY day DESC LIMIT 10000")
             defer {sqlite3_finalize(statement)}
             var status=sqlite3_step(statement)
@@ -186,15 +190,16 @@ final class Ledger {
             add(Traffic(received:delta.received-down,sent:delta.sent-up),to:current)
         }
     }
-    func record(at now:Date, elapsed:Double, high:Bool, temperature:Double?, apps:[AppLoad], enabled:Bool) {
+    func record(at now:Date, elapsed:Double, high:Bool, temperature:Double?, apps:[AppLoad], enabled:Bool, busy:Bool=false, tight:Bool=false) {
         guard enabled,elapsed>0,elapsed<30 else {return}
         let bucket=Int64(now.timeIntervalSince1970)/60*60
         // Bound the backlog during persistent disk errors; never discard uncommitted rows.
         guard pending[bucket] != nil || pending.count<1440 else {error=L("Geçmiş kaydı durdu: yazılmayı bekleyen veriler var","History recording stopped: data is waiting to be written");return}
         var row=pending[bucket] ?? MinuteRecord()
-        row.seconds+=elapsed;if high {row.high+=elapsed}
+        let strain=high || busy || tight
+        row.seconds+=elapsed;if high {row.high+=elapsed};if busy {row.busy+=elapsed};if tight {row.tight+=elapsed};if strain {row.strain+=elapsed}
         if let temp=temperature,temp.isFinite,temp>0,temp<130 {row.temperature=max(row.temperature ?? temp,temp)}
-        if high {
+        if strain {
             for app in apps.prefix(3) where app.cpu.isFinite && app.cpu>=0 {
                 let name=safeProcessName(app.name)
                 row.apps[name,default:0]+=app.cpu;row.samples[name,default:0]+=1
@@ -229,8 +234,15 @@ final class Ledger {
                 if let temp=row.temperature {sqlite3_bind_double(statement,4,temp)} else {sqlite3_bind_null(statement,4)}
                 _=text.withCString{sqlite3_bind_text(statement,5,$0,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))}
                 guard sqlite3_step(statement)==SQLITE_DONE else {throw StoreError.failed}
+                let load=try prepare("INSERT INTO load VALUES(?,?,?,?,?) ON CONFLICT(time) DO UPDATE SET seconds=load.seconds+excluded.seconds,busy=load.busy+excluded.busy,tight=load.tight+excluded.tight,strain=load.strain+excluded.strain")
+                defer {sqlite3_finalize(load)}
+                sqlite3_bind_int64(load,1,minute)
+                for (index,value) in [row.seconds,row.busy,row.tight,row.strain].enumerated() {sqlite3_bind_double(load,Int32(index+2),value)}
+                guard sqlite3_step(load)==SQLITE_DONE else {throw StoreError.failed}
             }
-            if lastPruneDay != pruneDay {try execute("DELETE FROM minutes WHERE time < \(Int64(Date().timeIntervalSince1970)-14*86400)")}
+            if lastPruneDay != pruneDay {
+                for table in ["minutes","load"] {try execute("DELETE FROM \(table) WHERE time < \(Int64(Date().timeIntervalSince1970)-14*86400)")}
+            }
             try execute("COMMIT")
             dirtyDays.removeAll(keepingCapacity:true);pending.removeAll(keepingCapacity:true);lastPruneDay=pruneDay;error=nil
         } catch {
@@ -262,7 +274,7 @@ final class Ledger {
             return result.buckets.indices.contains(index) ? index:nil
         }
         do {
-            let statement=try prepare("SELECT seconds,high,temp,apps,time FROM minutes WHERE time>=? AND time<=? ORDER BY time LIMIT 20161")
+            let statement=try prepare("SELECT m.seconds,m.high,m.temp,m.apps,m.time,l.busy,l.tight,l.strain FROM minutes m LEFT JOIN load l ON l.time=m.time WHERE m.time>=? AND m.time<=? ORDER BY m.time LIMIT 20161")
             defer {sqlite3_finalize(statement)}
             sqlite3_bind_int64(statement,1,Int64(start.timeIntervalSince1970));sqlite3_bind_int64(statement,2,Int64(now.timeIntervalSince1970))
             var status=sqlite3_step(statement)
@@ -270,12 +282,16 @@ final class Ledger {
                 defer {status=sqlite3_step(statement)}
                 let seconds=sqlite3_column_double(statement,0),high=sqlite3_column_double(statement,1)
                 guard seconds.isFinite,high.isFinite,seconds>=0,seconds<=90,high>=0,high<=seconds else {continue}
+                // Bozuk ya da eski satır: yoğunluk bilinmiyorsa zorlanma yalnız `high` kadardır.
+                func part(_ column:Int32)->Double {let v=sqlite3_column_double(statement,column);return v.isFinite ? min(seconds,max(0,v)):0}
+                let busy=part(5),tight=part(6),strain=max(high,part(7))
                 result.seconds+=seconds;result.highSeconds+=high;result.minutes+=1
+                result.busySeconds+=busy;result.tightSeconds+=tight;result.strainSeconds+=strain
                 let stamp=Date(timeIntervalSince1970:Double(sqlite3_column_int64(statement,4)))
                 let index=bucketIndex(stamp)
-                if let index {result.buckets[index].seconds+=seconds;result.buckets[index].high+=high}
-                if high>0 {
-                    if let hour=calendar.dateInterval(of:.hour,for:stamp)?.start {hours[hour,default:0]+=high}
+                if let index {result.buckets[index].seconds+=seconds;result.buckets[index].high+=high;result.buckets[index].busy+=busy;result.buckets[index].tight+=tight;result.buckets[index].strain+=strain}
+                if strain>0 {
+                    if let hour=calendar.dateInterval(of:.hour,for:stamp)?.start {hours[hour,default:0]+=strain}
                 }
                 if sqlite3_column_type(statement,2) != SQLITE_NULL {
                     let t=sqlite3_column_double(statement,2)

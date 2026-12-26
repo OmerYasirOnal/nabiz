@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 /// Düz dilli durum mantığı, ayar geçişi, sayı biçimi ve yazı kontrastı. Sabit değerler; ölçüm ve kalıcı ayar kullanmaz.
 func runHealthTests() {
@@ -82,4 +83,37 @@ func runHealthTests() {
         }
     }
     print("PASS: plain-language status, settings migration, hideable menu items, number formats and text contrast")
+}
+
+/// Geçmişte işlemci ve bellek yoğunluğu. 1.6 kaydı bozulmadan okunur, eski sürüm aynı dosyaya yazmayı sürdürebilir.
+func runLoadHistoryTests() throws {
+    let directory=FileManager.default.temporaryDirectory.appendingPathComponent("nabiz-load-"+UUID().uuidString)
+    try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+    defer {try? FileManager.default.removeItem(at:directory)}
+    let noon=Calendar.current.startOfDay(for:Date()),old=Int64(noon.timeIntervalSince1970)/60*60
+    func raw(_ sql:String) {
+        var db:OpaquePointer?;precondition(sqlite3_open(directory.appendingPathComponent("metrics.sqlite3").path,&db)==SQLITE_OK)
+        let status=sqlite3_exec(db,sql,nil,nil,nil);sqlite3_close(db);precondition(status==SQLITE_OK,sql)
+    }
+    // 1.6 dosyası: yoğunluk tablosu yok.
+    raw("CREATE TABLE traffic(day TEXT PRIMARY KEY, received INTEGER NOT NULL, sent INTEGER NOT NULL);CREATE TABLE minutes(time INTEGER PRIMARY KEY, seconds REAL, high REAL, temp REAL, apps TEXT);INSERT INTO minutes VALUES(\(old),60,12,80,'[]')")
+    let end=noon.addingTimeInterval(3600)
+    do {
+        let ledger=Ledger(directory:directory);precondition(ledger.error==nil)
+        let before=ledger.summary(days:1,at:end)
+        precondition(before.minutes==1 && before.highSeconds==12 && before.strainSeconds==12 && before.busySeconds==0)
+        // Aynı dakikada: 3 sn işlemci, 3 sn işlemci ve bellek, 3 sn sakin. Birleşim iki kez sayılmaz.
+        let at=noon.addingTimeInterval(120)
+        ledger.record(at:at,elapsed:3,high:false,temperature:nil,apps:[AppLoad(name:"Test",cpu:90)],enabled:true,busy:true)
+        ledger.record(at:at,elapsed:3,high:false,temperature:nil,apps:[],enabled:true,busy:true,tight:true)
+        ledger.record(at:at,elapsed:3,high:false,temperature:nil,apps:[],enabled:true)
+        let after=ledger.summary(days:1,at:end)
+        precondition(after.storageError==nil && after.seconds==69 && after.highSeconds==12)
+        precondition(after.busySeconds==6 && after.tightSeconds==3 && after.strainSeconds==18)
+        precondition(after.buckets[0].strain==18 && after.applications.first?.name=="Test")
+    }
+    // Eski sürüm sütun adı vermeden beş değer yazar; bu hâlâ geçerli olmalı.
+    raw("INSERT INTO minutes VALUES(\(old+300),60,0,NULL,'[]')")
+    let again=Ledger(directory:directory).summary(days:1,at:end)
+    precondition(again.minutes==3 && again.strainSeconds==18 && again.storageError==nil)
 }
