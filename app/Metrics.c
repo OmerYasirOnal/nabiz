@@ -131,7 +131,11 @@ int mb_interfaces(MBInterface *entries,int capacity) {
         if(header->ifm_msglen<4 || cursor+header->ifm_msglen>buffer+length)break;
         if(header->ifm_type==RTM_IFINFO2 && header->ifm_msglen>=sizeof(struct if_msghdr2)){
             struct if_msghdr2 *item=(struct if_msghdr2 *)cursor;char name[IFNAMSIZ]={0};
-            if(if_indextoname(item->ifm_index,name) && strncmp(name,"en",2)==0 && (item->ifm_flags&IFF_UP) && count<capacity){
+            // The name follows the header; if_indextoname would rebuild the whole interface list for each entry.
+            struct sockaddr_dl *link=(struct sockaddr_dl *)(item+1);
+            const char *end=cursor+header->ifm_msglen;
+            if((item->ifm_addrs&RTA_IFP) && (const char *)link->sdl_data<=end && link->sdl_nlen<sizeof(name) && link->sdl_data+link->sdl_nlen<=end) memcpy(name,link->sdl_data,link->sdl_nlen);
+            if(strncmp(name,"en",2)==0 && (item->ifm_flags&IFF_UP) && count<capacity){
                 MBInterface *out=&entries[count++];memset(out,0,sizeof(*out));strncpy(out->name,name,sizeof(out->name)-1);
                 out->index=item->ifm_index;out->received=item->ifm_data.ifi_ibytes;out->sent=item->ifm_data.ifi_obytes;
             }

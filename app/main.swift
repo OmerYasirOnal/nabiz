@@ -278,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let sample = self.reader.sample()
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, !self.paused,self.sampleGeneration==generation else { return }
-                self.last = sample;self.traces.add(sample); self.renderStatus();self.menuMeter.beat();self.networkMeter.beat()
+                self.last = sample;self.traces.add(sample); self.renderStatus();self.menuMeter.beat()
                 if self.systemPopover.isShown { self.systemPanel.update(sample,traces:self.traces) }
                 if self.networkPopover.isShown { self.networkPanel.update(sample,traces:self.traces) }
                 if self.historyWindow?.window?.isVisible == true && sample.date.timeIntervalSince(self.lastHistoryRefresh)>=30 {
@@ -307,7 +307,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let warn=Prefs.highlight && !paused
         menuMeter.items=items.map { item in
             switch item {
-            case .status: return .init(kind:item,value:last?.cpu?.rounded(),alert:warn && (verdict?.severity ?? .calm) > .calm)
+            // Çizgide 5 puanın altı görünmez; boşuna yeniden çizilmesin.
+            case .status: return .init(kind:item,value:last?.cpu.map{($0/5).rounded()*5},alert:warn && (verdict?.severity ?? .calm) > .calm)
             case .cpu: return .init(kind:item,value:last?.cpu?.rounded(),alert:warn && (load ?? 0)>=Double(Prefs.cpuThreshold))
             case .memory: return .init(kind:item,value:ram?.rounded(),alert:warn && (last?.pressure ?? 0)>=2)
             case .gpu: return .init(kind:item,value:last?.gpu?.rounded())

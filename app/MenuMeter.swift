@@ -1,7 +1,8 @@
 import AppKit
 
 // Menü çubuğu öğeleri. Sistem: Nabız çizgisi, Mac çalıştıkça soldan sağa dolar; istenirse rakamlar da eklenir.
-// Ağ: o an hangi yön yüksekse onun hızı, renkli okuyla; istenirse iki yön iki satırda. İkisi de her yeni ölçümde bir kez atar, arada durur (pil).
+// Ağ: o an hangi yön yüksekse onun hızı, renkli okuyla; istenirse iki yön iki satırda.
+// Yalnız çizgi kıpırdar: en sık 9 saniyede bir, dokuz karelik kısa bir atış. Arada hiçbir şey çizilmez (işlemci ve pil).
 // Genişlik en geniş olası değere göre bir kez hesaplanır; rakamlar değişince öğe kaymaz.
 final class MenuMeter: NSView {
     enum Section { case metric, network }
@@ -13,25 +14,24 @@ final class MenuMeter: NSView {
         var symbol:String? {switch kind {case .status: return nil; case .cpu: return Metric.cpu.symbol; case .memory: return Metric.memory.symbol; case .gpu: return Metric.gpu.symbol}}
     }
     var section:Section = .metric
-    var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {from=oldValue.first{$0.kind == .status}?.value;needsDisplay=true}}}
+    var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {needsDisplay=true}}}
     var traffic=noValue {didSet{if oldValue != traffic {needsDisplay=true}}}
     var paused=false {didSet{if oldValue != paused {needsDisplay=true}}}
     /// Atışın ilerlemesi 0...1; nil iken öğe durgundur.
-    private var progress:Double?,from:Double?,beatTimer:Timer?
-    /// Yeni ölçüm geldi: bir kez at. Hareketi azalt, düşük güç kipi ya da görünmeyen öğe: atma.
+    private var progress:Double?,beatTimer:Timer?,lastBeat:TimeInterval = -.infinity
+    /// Yeni ölçüm geldi: son atıştan bu yana yeterince geçtiyse bir kez at. Hareketi azalt, düşük güç kipi ya da görünmeyen öğe: atma.
     func beat() {
-        guard !paused,progress==nil,let window,window.occlusionState.contains(.visible),
-              section == .metric ? items.contains(where:{$0.kind == .status}):hasTraffic,
+        let start=ProcessInfo.processInfo.systemUptime,frames=9.0
+        guard !paused,progress==nil,start-lastBeat>=8.5,items.contains(where:{$0.kind == .status}),let window,window.occlusionState.contains(.visible),
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,!ProcessInfo.processInfo.isLowPowerModeEnabled else {return}
-        let start=ProcessInfo.processInfo.systemUptime,load=items.first{$0.kind == .status}?.value ?? 0
-        let duration=section == .network ? 0.8:1.0-0.45*min(100,max(0,load))/100 // Yük arttıkça hızlanır.
-        progress=0
-        let timer=Timer(timeInterval:1/30,repeats:true) { [weak self] timer in
+        lastBeat=start;progress=0
+        let timer=Timer(timeInterval:1/15,repeats:true) { [weak self] timer in
             guard let self else {timer.invalidate();return}
-            let p=(ProcessInfo.processInfo.systemUptime-start)/duration
-            self.progress=p<1 ? p:nil;self.needsDisplay=true
-            if p>=1 {timer.invalidate();self.beatTimer=nil}
+            let p=(self.progress ?? 1)+1/frames
+            self.progress=p<0.999 ? p:nil;self.needsDisplay=true
+            if self.progress==nil {timer.invalidate();self.beatTimer=nil}
         }
+        timer.tolerance=0.015
         beatTimer=timer;RunLoop.main.add(timer,forMode:.common)
     }
     override func viewDidMoveToWindow(){super.viewDidMoveToWindow();if window==nil {beatTimer?.invalidate();beatTimer=nil;progress=nil}}
@@ -129,11 +129,11 @@ final class MenuMeter: NSView {
         var fill=track;fill.size.width=max(track.height,track.width*CGFloat(min(100,max(0,value)))/100)
         (item.alert ? NSColor.systemOrange:Vital.cpu).setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
     }
-    /// Renkli yön oku; veri akarken atışta yönüne doğru kayar, boşta soluktur.
+    /// Renkli yön oku; veri akmıyorken soluktur.
     private func drawArrow(down:Bool,active:Bool,x:CGFloat,midY:CGFloat,half:CGFloat=3) {
-        let sign:CGFloat=down ? -1:1,shift=active ? sign*CGFloat(sin(.pi*(progress ?? 0)))*0.7:0
-        let tip=NSPoint(x:x,y:midY+sign*half+shift),path=NSBezierPath()
-        path.move(to:NSPoint(x:x,y:midY-sign*half+shift));path.line(to:tip)
+        let sign:CGFloat=down ? -1:1
+        let tip=NSPoint(x:x,y:midY+sign*half),path=NSBezierPath()
+        path.move(to:NSPoint(x:x,y:midY-sign*half));path.line(to:tip)
         path.move(to:NSPoint(x:x-2.2,y:tip.y-sign*2.2));path.line(to:tip);path.line(to:NSPoint(x:x+2.2,y:tip.y-sign*2.2))
         path.lineWidth=1.5;path.lineCapStyle = .round;path.lineJoinStyle = .round
         (down ? Vital.down:Vital.up).withAlphaComponent(active ? 1:0.45).setStroke();path.stroke()
@@ -150,8 +150,7 @@ final class MenuMeter: NSView {
         }
         stroke(line,NSColor.labelColor.withAlphaComponent(0.3))
         if let value=item.value {
-            let ease=progress.map{min(1,$0*2)} ?? 1,shown=(from ?? value)+(value-(from ?? value))*ease
-            stroke(Self.cut(line,CGFloat(min(100,max(4,shown)))/100),color)
+            stroke(Self.cut(line,CGFloat(min(100,max(4,value)))/100),color)
         }
         if let progress { // Çizgi boyunca geçen parlak nokta.
             let p=Self.cut(line,CGFloat(progress)).last ?? line[0],r=1.9*CGFloat(sin(.pi*progress))
