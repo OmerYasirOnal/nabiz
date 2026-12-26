@@ -58,7 +58,6 @@ struct Reading {
     var word:String
     var fraction:Double?
     var severity:Severity
-    var trace:[Double]
 }
 
 enum Health {
@@ -145,23 +144,23 @@ enum Health {
         switch metric {
         case .cpu:
             let hot=(sustained(traces.cpu.values,interval:interval) ?? 0)>=Double(threshold)
-            return Reading(metric:metric,value:pct(s.cpu),word:loadWord(s.cpu),fraction:s.cpu.map{$0/100},severity:hot ? .busy:.calm,trace:traces.cpu.values)
+            return Reading(metric:metric,value:pct(s.cpu),word:loadWord(s.cpu),fraction:s.cpu.map{$0/100},severity:hot ? .busy:.calm)
         case .memory:
-            guard s.memoryValid,s.ramTotal>0 else {return Reading(metric:metric,value:"—",word:loadWord(nil),fraction:nil,severity:.calm,trace:[])}
+            guard s.memoryValid,s.ramTotal>0 else {return Reading(metric:metric,value:noValue,word:loadWord(nil),fraction:nil,severity:.calm)}
             let used=s.ramUsed/s.ramTotal
             let word=s.pressure>=4 ? L("neredeyse dolu","almost full"):s.pressure>=2 ? L("azalıyor","running low"):s.pressure==1 ? L("yeterli","enough"):L("\(memoryText(s.ramUsed)) kullanımda","\(memoryText(s.ramUsed)) in use")
-            return Reading(metric:metric,value:pct(used*100),word:word,fraction:used,severity:s.pressure>=2 ? .attention:.calm,trace:traces.memory.values)
+            return Reading(metric:metric,value:pct(used*100),word:word,fraction:used,severity:s.pressure>=2 ? .attention:.calm)
         case .gpu:
-            return Reading(metric:metric,value:pct(s.gpu),word:loadWord(s.gpu),fraction:s.gpu.map{$0/100},severity:.calm,trace:traces.gpu.values)
+            return Reading(metric:metric,value:pct(s.gpu),word:loadWord(s.gpu),fraction:s.gpu.map{$0/100},severity:.calm)
         case .heat:
             let word=[L("normal","normal"),L("ılık","warm"),L("sıcak","hot"),L("çok sıcak","very hot")][min(3,max(0,thermal))]
             let severity:Severity=thermal>=2 ? .attention:.calm
-            if s.sensors,let t=s.temperature {return Reading(metric:metric,value:String(format:"%.0f°",t),word:word,fraction:min(1,t/105),severity:severity,trace:traces.heat.values)}
-            return Reading(metric:metric,value:word.prefix(1).uppercased(with:appLocale)+word.dropFirst(),word:L("macOS'a göre","per macOS"),fraction:Double(min(3,max(0,thermal))+1)/4,severity:severity,trace:traces.heat.values)
+            if s.sensors,let t=s.temperature {return Reading(metric:metric,value:String(format:"%.0f°",t),word:word,fraction:min(1,t/105),severity:severity)}
+            return Reading(metric:metric,value:word.prefix(1).uppercased(with:appLocale)+word.dropFirst(),word:L("macOS'a göre","per macOS"),fraction:Double(min(3,max(0,thermal))+1)/4,severity:severity)
         case .disk:
-            guard let free=s.diskFree else {return Reading(metric:metric,value:"—",word:loadWord(nil),fraction:nil,severity:.calm,trace:[])}
+            guard let free=s.diskFree else {return Reading(metric:metric,value:noValue,word:loadWord(nil),fraction:nil,severity:.calm)}
             let used=s.diskTotal.flatMap{$0>0 ? min(1,max(0,1-free/$0)):nil}
-            return Reading(metric:metric,value:diskText(free),word:L("boş yer","free"),fraction:used,severity:free<lowDisk ? .attention:.calm,trace:[])
+            return Reading(metric:metric,value:diskText(free),word:L("boş yer","free"),fraction:used,severity:free<lowDisk ? .attention:.calm)
         }
     }
 
@@ -182,10 +181,13 @@ enum Health {
     }
 }
 
+/// Ölçülemeyen değerin yerinde duran işaret.
+let noValue="--"
+
 // Panel metinlerinin sayı biçimi: Türkçede ondalık virgül ve öndeki yüzde işareti.
 func localNumber(_ text:String)->String { appIsTurkish ? text.replacingOccurrences(of:".",with:","):text }
 func pct(_ value:Double?)->String {
-    guard let value,value.isFinite else {return "—"}
+    guard let value,value.isFinite else {return noValue}
     return String(format:appIsTurkish ? "%%%.0f":"%.0f%%",value)
 }
 /// Bellek, Apple'ın "24 GB" dediği ölçekte (1024 tabanı) yazılır.

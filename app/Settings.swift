@@ -104,11 +104,7 @@ enum LoginItem {
 
 /// Ayarlar: üç kısa bölüm. Her satır tek iş yapar; değişiklik anında uygulanır.
 final class SettingsController:NSWindowController,NSWindowDelegate {
-    private let look=Look.current
-    private let width:CGFloat=440
-    private var cardInset:CGFloat {look == .strip ? 0:14}
-    /// `.strip` yönünde sağa yaslı etiket sütunu.
-    private let labelColumn:CGFloat=142
+    private let width:CGFloat=440,cardInset:CGFloat=14
     var onChange:(()->Void)?
     var onHistoryChange:((Bool)->Void)?
     var onOpenHistory:(()->Void)?
@@ -122,25 +118,18 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
     private lazy var interval=popup(Prefs.intervals.map{L("\($0) saniyede bir",$0==1 ? "Every second":"Every \($0) seconds")})
     private let appearance=PulseSegments(labels:[L("Otomatik","Automatic"),L("Açık","Light"),L("Koyu","Dark")])
     private let login=PulseSwitch(),showOnLaunch=PulseSwitch(),history=PulseSwitch()
-    private let loginNote=label("",Look.current.font(11.5),Vital.heat,wraps:true)
+    private let loginNote=label("",Style.font(11.5),Vital.heat,wraps:true)
     private var networkRow:NSView!,directionRow:NSView!
     private let root=vstack([],spacing:18)
-    private let previewSystem=MenuMeter(),previewNetwork=MenuMeter()
 
     init() {
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:width+48,height:480),styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title=L("Nabız Ayarları","Nabız Settings");window.titlebarAppearsTransparent=true
-        window.titleVisibility=look == .color ? .hidden:.visible;window.isReleasedWhenClosed=false
+        window.isReleasedWhenClosed=false
         let background=FillView(Vital.background);window.contentView=background
         super.init(window:window);window.delegate=self
         root.translatesAutoresizingMaskIntoConstraints=false;background.addSubview(root)
-        var top=root.topAnchor.constraint(equalTo:background.topAnchor,constant:44)
-        if look == .color {
-            let field=previewField();background.addSubview(field)
-            NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo:background.leadingAnchor),field.trailingAnchor.constraint(equalTo:background.trailingAnchor),field.topAnchor.constraint(equalTo:background.topAnchor)])
-            top=root.topAnchor.constraint(equalTo:field.bottomAnchor,constant:18)
-        }
-        NSLayoutConstraint.activate([top,root.leadingAnchor.constraint(equalTo:background.leadingAnchor,constant:24),root.widthAnchor.constraint(equalToConstant:width)])
+        NSLayoutConstraint.activate([root.topAnchor.constraint(equalTo:background.topAnchor,constant:44),root.leadingAnchor.constraint(equalTo:background.leadingAnchor,constant:24),root.widthAnchor.constraint(equalToConstant:width)])
 
         for control in [login,showOnLaunch,history] {control.target=self}
         appearance.target=self;appearance.action=#selector(changed);showOnLaunch.action=#selector(changed)
@@ -165,59 +154,36 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
             row(L("Geçmişi kaydet","Record history"),history,L("Dakikada bir özet, 14 gün saklanır.","One summary per minute, kept for 14 days."),trailing:open),
         ])
         let version=(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String).map{" "+$0} ?? ""
-        root.addArrangedSubview(label("Nabız\(version). "+L("Verileriniz bu Mac'ten çıkmaz.","Your data never leaves this Mac."),look.font(11.5),Vital.faint))
+        root.addArrangedSubview(label("Nabız\(version). "+L("Verileriniz bu Mac'ten çıkmaz.","Your data never leaves this Mac."),Style.font(11.5),Vital.faint))
         load()
     }
     required init?(coder:NSCoder){fatalError()}
 
     private func popup(_ titles:[String])->NSPopUpButton {
-        let button=NSPopUpButton();button.addItems(withTitles:titles);button.font=look.font(12.5);button.target=self;button.action=#selector(changed)
+        let button=NSPopUpButton();button.addItems(withTitles:titles);button.font=Style.font(12.5);button.target=self;button.action=#selector(changed)
         button.setContentCompressionResistancePriority(.required,for:.horizontal);return button
-    }
-    /// `.color`: seçimlerin menü çubuğundaki hâli pencerenin tepesinde.
-    private func previewField()->NSView {
-        let field=FillView(look.palette.calmField.color);field.translatesAutoresizingMaskIntoConstraints=false
-        let bar=FillView(NSColor(white:0,alpha:0.28),radius:13).size(height:38);bar.appearance=NSAppearance(named:.darkAqua)
-        previewNetwork.section = .network
-        let clock=label("9:41",.systemFont(ofSize:13,weight:.medium),.white)
-        bar.embed(hstack([previewSystem.size(height:22),previewNetwork.size(height:22),symbolView("wifi",13,.white),clock],spacing:12),14,8)
-        let title=label(L("Nabız size uysun","Make Nabız yours"),look.font(22,.bold),.white)
-        let stack=vstack([title,bar],spacing:12);field.addSubview(stack);stack.translatesAutoresizingMaskIntoConstraints=false
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:field.leadingAnchor,constant:24),stack.topAnchor.constraint(equalTo:field.topAnchor,constant:42),stack.bottomAnchor.constraint(equalTo:field.bottomAnchor,constant:-20)])
-        bar.setAccessibilityElement(false);return field
     }
     private func section(_ title:String,_ rows:[NSView]) {
         let inner=width-cardInset*2
         for view in rows where !(view is NSButton) {view.widthAnchor.constraint(equalToConstant:inner).isActive=true}
-        let outer:NSView
-        if look == .strip {
-            let heading=label(title,look.font(14,.semibold)),body=vstack(rows,spacing:12)
-            outer=vstack((root.arrangedSubviews.isEmpty ? []:[hairline(width:width)])+[heading,body],spacing:12)
-        } else {
-            let card=Surface();card.embed(vstack(rows,spacing:look == .plain ? 11:13),cardInset,13)
-            outer=vstack([label(title,look.font(13,.semibold)),card.size(width:width)],spacing:7)
-        }
+        let card=Surface();card.embed(vstack(rows,spacing:11),cardInset,13)
+        let outer=vstack([label(title,Style.font(13,.semibold)),card.size(width:width)],spacing:7)
         root.addArrangedSubview(outer);outer.widthAnchor.constraint(equalToConstant:width).isActive=true
     }
     private func row(_ title:String,_ control:NSView,_ note:String?=nil,trailing:NSView?=nil)->NSView {
         control.setAccessibilityLabel(title);if let note {control.setAccessibilityHelp(note)}
-        let name=label(title,look.font(13),look == .strip ? Vital.dim:Vital.text),inner=width-cardInset*2
-        if look == .strip {
-            name.alignment = .right;let controls=hstack([control]+(trailing.map{[$0]} ?? []),spacing:12)
-            let right=note.map{vstack([controls,hint($0,inner-labelColumn-14)],spacing:4)} ?? controls
-            return hstack([name.size(width:labelColumn,height:note==nil ? nil:22),right,spacer()],spacing:14,align:note==nil ? .centerY:.top)
-        }
+        let name=label(title,Style.font(13)),inner=width-cardInset*2
         let line=hstack([name,spacer()]+(trailing.map{[$0]} ?? [])+[control],spacing:10)
         guard let note else {return line}
         line.widthAnchor.constraint(equalToConstant:inner).isActive=true
         return vstack([line,hint(note,inner-60)],spacing:2)
     }
     private func hint(_ text:String,_ width:CGFloat)->NSTextField {
-        let field=label(text,look.font(11.5),Vital.faint,wraps:true);field.preferredMaxLayoutWidth=width;return field.size(width:width)
+        let field=label(text,Style.font(11.5),Vital.faint,wraps:true);field.preferredMaxLayoutWidth=width;return field.size(width:width)
     }
     /// Düğmeleri genişliğe sığdığı kadar yan yana, gerisini alt satıra dizer.
     private func chipRow(_ title:String,_ chips:[ChipButton])->NSView {
-        let available=width-cardInset*2-(look == .strip ? labelColumn+28:0)
+        let available=width-cardInset*2
         var lines:[[NSView]]=[[]],used:CGFloat=0
         for chip in chips {
             let need=chip.intrinsicContentSize.width
@@ -226,11 +192,7 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         }
         let grid=vstack(lines.map{hstack($0,spacing:6)},spacing:6)
         grid.setAccessibilityElement(true);grid.setAccessibilityRole(.group);grid.setAccessibilityLabel(title)
-        if look == .strip {
-            let name=label(L("Göster","Show"),look.font(13),Vital.dim);name.alignment = .right
-            return hstack([name.size(width:labelColumn,height:20),grid,spacer()],spacing:14,align:.top)
-        }
-        return vstack([label(title,look.font(13)),grid],spacing:8)
+        return vstack([label(title,Style.font(13)),grid],spacing:8)
     }
 
     func load() {
@@ -247,11 +209,6 @@ final class SettingsController:NSWindowController,NSWindowDelegate {
         history.state=Prefs.historyEnabled ? .on:.off
         login.state=LoginItem.enabled || LoginItem.needsApproval ? .on:.off
         loginNote.isHidden = !LoginItem.needsApproval
-        if look == .color {
-            previewSystem.items=items.map{MenuMeter.Item(kind:$0,value:$0 == .status ? nil:$0 == .cpu ? 24:$0 == .memory ? 61:12)}
-            previewNetwork.traffic=localNumber(pairTraffic(4_600_000,96_000));previewNetwork.isHidden=Prefs.networkMode==0
-            previewSystem.invalidateIntrinsicContentSize();previewNetwork.invalidateIntrinsicContentSize()
-        }
         resizeToFit()
     }
     private func resizeToFit() {

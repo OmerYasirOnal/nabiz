@@ -12,7 +12,6 @@ final class WelcomeController:NSWindowController,NSWindowDelegate {
         ]}
     }
     static let width:CGFloat=400
-    private let look=Look.current
     private let choices=Choice.all
     private var cards:[ChoiceCard]=[]
     private let login=PulseSwitch()
@@ -26,17 +25,17 @@ final class WelcomeController:NSWindowController,NSWindowDelegate {
         let background=FillView(Vital.background);window.contentView=background
         super.init(window:window);window.delegate=self
         let mark=NSImageView(image:NabizMark.image(size:40)).size(width:40,height:40);mark.setAccessibilityElement(false)
-        let title=label(L("Mac'iniz nasıl, bir bakışta görün","See how your Mac is doing at a glance"),look.font(20,.semibold),wraps:true)
-        let text=label(L("Nabız ekranın üstündeki menü çubuğunda durur. Tıklayınca Mac'inizin iyi olup olmadığını, değilse ne yapabileceğinizi söyler.","Nabız lives in the menu bar at the top of your screen. Click it to see whether your Mac is fine and, if not, what you can do."),look.font(13),Vital.dim,wraps:true)
+        let title=label(L("Mac'iniz nasıl, bir bakışta görün","See how your Mac is doing at a glance"),Style.font(20,.semibold),wraps:true)
+        let text=label(L("Nabız ekranın üstündeki menü çubuğunda durur. Tıklayınca Mac'inizin iyi olup olmadığını, değilse ne yapabileceğinizi söyler.","Nabız lives in the menu bar at the top of your screen. Click it to see whether your Mac is fine and, if not, what you can do."),Style.font(13),Vital.dim,wraps:true)
         for field in [title,text] {field.preferredMaxLayoutWidth=Self.width;field.size(width:Self.width)}
         cards=choices.enumerated().map{index,choice in ChoiceCard(choice,index:index,target:self,action:#selector(choose(_:)))}
         let group=vstack(cards,spacing:8);group.setAccessibilityElement(true);group.setAccessibilityRole(.radioGroup);group.setAccessibilityLabel(L("Menü çubuğunda ne görünsün?","What should the menu bar show?"))
         login.setAccessibilityLabel(L("Mac açılınca başlat","Start with your Mac"));login.target=self;login.action=#selector(toggleLogin)
-        let loginRow=hstack([label(L("Mac açılınca başlat","Start with your Mac"),look.font(13)),spacer(),login]).size(width:Self.width)
+        let loginRow=hstack([label(L("Mac açılınca başlat","Start with your Mac"),Style.font(13)),spacer(),login]).size(width:Self.width)
         let skip=PillButton(title:L("Geç","Skip"),tip:L("Hazır ayarlarla başla","Start with the defaults"),kind:.quiet,target:self,action:#selector(skipTapped));skip.keyEquivalent="\u{1b}"
         let done=PillButton(title:L("Başla","Get started"),tip:L("Seçimi kaydet ve paneli aç","Save your choice and open the panel"),kind:.primary,target:self,action:#selector(doneTapped));done.keyEquivalent="\r"
-        let note=label(L("Veriler bu Mac'ten çıkmaz. Hepsi Ayarlar'dan değişir.","Data never leaves this Mac. Change anything later in Settings."),look.font(11.5),Vital.faint,wraps:true);note.preferredMaxLayoutWidth=230
-        let root=vstack([mark,title,text,label(L("Menü çubuğunda ne görünsün?","What should the menu bar show?"),look.font(13,.semibold)),group,loginRow,hstack([note.size(width:230),spacer(),skip,done]).size(width:Self.width)],spacing:16)
+        let note=label(L("Veriler bu Mac'ten çıkmaz. Hepsi Ayarlar'dan değişir.","Data never leaves this Mac. Change anything later in Settings."),Style.font(11.5),Vital.faint,wraps:true);note.preferredMaxLayoutWidth=230
+        let root=vstack([mark,title,text,label(L("Menü çubuğunda ne görünsün?","What should the menu bar show?"),Style.font(13,.semibold)),group,loginRow,hstack([note.size(width:230),spacer(),skip,done]).size(width:Self.width)],spacing:16)
         root.setCustomSpacing(8,after:title);root.setCustomSpacing(8,after:root.arrangedSubviews[3])
         background.embed(root,28,40)
         window.setContentSize(background.fittingSize);select(1)
@@ -61,7 +60,6 @@ final class WelcomeController:NSWindowController,NSWindowDelegate {
 
 /// Seçenek kartı: menü çubuğundaki gerçek görünüm, ad ve kısa açıklama.
 private final class ChoiceCard: NSButton {
-    private let look=Look.current
     init(_ choice:WelcomeController.Choice,index:Int,target:AnyObject?,action:Selector) {
         super.init(frame:.zero);title="";isBordered=false;setButtonType(.pushOnPushOff);tag=index;self.target=target;self.action=action
         focusRingType = .exterior;size(width:WelcomeController.width,height:58)
@@ -70,14 +68,14 @@ private final class ChoiceCard: NSButton {
         var shown:[NSView]=[meter]
         if choice.network {let net=MenuMeter();net.section = .network;net.traffic=localNumber(pairTraffic(4_600_000,96_000));shown.append(net)}
         for view in shown {view.setContentHuggingPriority(.required,for:.horizontal);view.size(height:22)}
-        let note=label(choice.note,look.font(11.5),Vital.dim,wraps:true);note.preferredMaxLayoutWidth=215;note.size(width:215)
-        let row=hstack([vstack([label(choice.title,look.font(13,.medium)),note],spacing:1),spacer(),hstack(shown,spacing:8)],spacing:10)
+        let note=label(choice.note,Style.font(11.5),Vital.dim,wraps:true);note.preferredMaxLayoutWidth=215;note.size(width:215)
+        let row=hstack([vstack([label(choice.title,Style.font(13,.medium)),note],spacing:1),spacer(),hstack(shown,spacing:8)],spacing:10)
         embed(row,14,0);setAccessibilityChildren([])
     }
     required init?(coder:NSCoder){fatalError()}
     override func hitTest(_ point:NSPoint)->NSView? {super.hitTest(point)==nil ? nil:self}
     override var state:NSControl.StateValue {didSet{needsDisplay=true}}
-    private var shape:NSBezierPath {let r=max(5,look.radius);return NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:r,yRadius:r)}
+    private var shape:NSBezierPath {let r=Style.cardRadius;return NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:r,yRadius:r)}
     override func draw(_ dirtyRect:NSRect) {
         let on=state == .on,path=shape
         Vital.surface.setFill();path.fill()

@@ -13,7 +13,7 @@ final class MenuMeter: NSView {
     }
     var section:Section = .metric
     var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {needsDisplay=true}}}
-    var traffic="—" {didSet{if oldValue != traffic {needsDisplay=true}}}
+    var traffic=noValue {didSet{if oldValue != traffic {needsDisplay=true}}}
     var paused=false {didSet{if oldValue != paused {needsDisplay=true}}}
     /// Herhangi bir parça dikkat istiyorsa.
     var alert:Bool {items.contains{$0.alert}}
@@ -85,7 +85,7 @@ final class MenuMeter: NSView {
             image.draw(in:NSRect(x:slot.minX,y:slot.minY+(22-image.size.height)/2,width:image.size.width,height:image.size.height))
             area.origin.x+=Self.symbolWidth;area.size.width-=Self.symbolWidth
         }
-        let number=NSAttributedString(string:item.value.map{String(format:"%.0f",$0)} ?? "—",attributes:[.font:Self.valueFont,.foregroundColor:tint])
+        let number=NSAttributedString(string:item.value.map{String(format:"%.0f",$0)} ?? noValue,attributes:[.font:Self.valueFont,.foregroundColor:tint])
         let sign=NSAttributedString(string:"%",attributes:[.font:Self.percentFont,.foregroundColor:tint.withAlphaComponent(0.75)])
         // Türkçede yüzde işareti rakamın önündedir.
         let line=NSMutableAttributedString()

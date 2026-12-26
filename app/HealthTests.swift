@@ -37,7 +37,7 @@ func runHealthTests() {
     precondition(merged.count==2 && merged[0].name=="Google Chrome" && merged[0].cpu==50)
     precondition(Health.friendlyName("com.apple.WebKit.WebContent").contains("Safari"))
     precondition(Health.gigabyteEstimate(4_600_000).contains("4") && Health.network(down:100,up:100).0==L("İnternet kullanımı düşük","Little internet use"))
-    precondition(pct(38)==(appIsTurkish ? "%38":"38%") && pct(nil)=="—" && pct(.nan)=="—")
+    precondition(pct(38)==(appIsTurkish ? "%38":"38%") && pct(nil)==noValue && pct(.nan)==noValue)
     precondition(bytes(3_400_000_000)==(appIsTurkish ? "3,4 GB":"3.4 GB"))
 
     // Ayarlar: geçici alanda; gerçek tercihlere dokunulmaz.
@@ -68,19 +68,15 @@ func runHealthTests() {
     Prefs.store.set(["bozuk"],forKey:"menuItems");precondition(Prefs.menuItems==[.status])
     Prefs.panelMetrics=[.cpu,.disk];precondition(Prefs.panelMetrics==[.cpu,.disk])
 
-    // Yazı kontrastı (WCAG AA 4,5:1): her yön, açık ve koyu, bütün yazı renkleri.
-    for look in Look.allCases {
-        let p=look.palette
-        for (mode,pick) in [("light",{(t:Tone) in t.light}),("dark",{(t:Tone) in t.dark})] {
-            for (name,tone) in [("text",p.text),("dim",p.dim),("faint",p.faint),("accent",p.accent),("busy",p.busy),("attention",p.attention),("down",p.down),("up",p.up)] {
-                for ground in [p.background,p.surface] {
-                    let ratio=Tone.contrast(pick(tone),pick(ground))
-                    precondition(ratio>=4.5,"\(look) \(mode) \(name): \(ratio)")
-                }
+    // Yazı kontrastı (WCAG AA 4,5:1): açık ve koyu, bütün yazı renkleri.
+    for (mode,pick) in [("light",{(t:Tone) in t.light}),("dark",{(t:Tone) in t.dark})] {
+        for (name,tone) in [("text",Palette.text),("dim",Palette.dim),("faint",Palette.faint),("accent",Palette.accent),("busy",Palette.busy),("attention",Palette.attention),("down",Palette.down),("up",Palette.up)] {
+            for ground in [Palette.background,Palette.surface] {
+                let ratio=Tone.contrast(pick(tone),pick(ground))
+                precondition(ratio>=4.5,"\(mode) \(name): \(ratio)")
             }
-            precondition(Tone.contrast(pick(p.onAccent),pick(p.accent))>=4.5,"\(look) \(mode) onAccent")
-            for field in [p.calmField,p.busyField,p.attentionField,p.networkField] {precondition(Tone.contrast(0xFFFFFF,pick(field))>=4.5,"\(look) \(mode) field")}
         }
+        precondition(Tone.contrast(pick(Palette.onAccent),pick(Palette.accent))>=4.5,"\(mode) onAccent")
     }
     print("PASS: plain-language status, settings migration, hideable menu items, number formats and text contrast")
 }

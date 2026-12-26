@@ -135,7 +135,7 @@ final class BarChart: NSView {
 final class SummaryTile: NSView {
     let value:NSTextField,detail=NSTextField(labelWithString:"")
     init(_ title:String,color:NSColor) {
-        value=label("—",Look.current.digits(24,.semibold),color)
+        value=label(noValue,Style.digits(24,.semibold),color)
         super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
         let surface=Surface();addSubview(surface)
         detail.font = .systemFont(ofSize:11.5);detail.textColor=Vital.dim;detail.lineBreakMode = .byTruncatingTail
@@ -271,13 +271,13 @@ final class HistoryController:NSWindowController,NSWindowDelegate {
         if hasData {
             let share=data.seconds>0 ? data.strainSeconds/data.seconds*100:0
             strain.set(historyDuration(data.strainSeconds),data.strainSeconds>0 ? String(format:L("ölçülen sürenin %%%.0f'i","%.0f%% of measured time"),share):L("hiç olmadı","never"),color:data.strainSeconds>0 ? Vital.heat:Vital.cpu)
-            hottest.set(data.maxTemp.map{String(format:"%.0f°C",$0)} ?? "—",L("en sıcak çekirdek","hottest core"),color:(data.maxTemp ?? 0)>=90 ? Vital.alert:Vital.heat)
+            hottest.set(data.maxTemp.map{String(format:"%.0f°C",$0)} ?? noValue,L("en sıcak çekirdek","hottest core"),color:(data.maxTemp ?? 0)>=90 ? Vital.alert:Vital.heat)
         } else {
-            strain.set("—",recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"),color:Vital.heat)
-            hottest.set("—",recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"))
+            strain.set(noValue,recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"),color:Vital.heat)
+            hottest.set(noValue,recording ? L("veri toplanıyor","collecting data"):L("kayıt kapalı","recording off"))
         }
         let total=saturatedSum(data.traffic.received,data.traffic.sent)
-        network.set(total>0 ? bytes(total):"—","↓ \(bytes(data.traffic.received))  ↑ \(bytes(data.traffic.sent))")
+        network.set(total>0 ? bytes(total):noValue,"↓ \(bytes(data.traffic.received))  ↑ \(bytes(data.traffic.sent))")
 
         chartGroup.isHidden = !hasData;emptyGroup.isHidden=hasData || recording
         if !hasData && recording {

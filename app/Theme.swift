@@ -1,47 +1,12 @@
 import AppKit
 
-// Görsel yönler. Üç yön aynı bilgiyi ve aynı denetimleri kullanır; renk, yazı ve yerleşim değişir.
-// Seçim yapılana kadar varsayılan `.plain`; diğerleri yalnız geliştirici önizlemesinde (--look plain|color|strip).
+// Nabız'ın görünümü: sistemle bütün, satır satır liste. Renk, yazı ve ortak denetimler burada.
 
-enum Look:String,CaseIterable {
-    /// Sade: sistemle bütün, satır satır liste.
-    case plain
-    /// Renk: durumu söyleyen renk alanı ve büyük kartlar.
-    case color
-    /// Şerit: ortak zaman eksenli kayıt şeritleri.
-    case strip
-
-    static var current:Look = {
-        let arguments=CommandLine.arguments
-        if let index=arguments.firstIndex(of:"--look"),index+1<arguments.count,let look=Look(rawValue:arguments[index+1]) {return look}
-        return .plain
-    }()
-
-    var palette:Palette {
-        switch self {
-        case .plain: return .plain
-        case .color: return .color
-        case .strip: return .strip
-        }
-    }
-    var inset:CGFloat { self == .strip ? 18:16 }
-    var radius:CGFloat { switch self {case .plain: return 10; case .color: return 16; case .strip: return 0} }
-
-    func font(_ size:CGFloat,_ weight:NSFont.Weight = .regular)->NSFont {
-        self == .color ? Self.design(.rounded,size,weight):.systemFont(ofSize:size,weight:weight)
-    }
+enum Style {
+    static let inset:CGFloat=16,cardRadius:CGFloat=10,controlRadius:CGFloat=7
+    static func font(_ size:CGFloat,_ weight:NSFont.Weight = .regular)->NSFont {.systemFont(ofSize:size,weight:weight)}
     /// Değişen rakamlar satırı oynatmasın diye eşit genişlikte.
-    func digits(_ size:CGFloat,_ weight:NSFont.Weight = .medium)->NSFont {
-        switch self {
-        case .plain: return .monospacedDigitSystemFont(ofSize:size,weight:weight)
-        case .color: return Self.design(.rounded,size,weight,base:.monospacedDigitSystemFont(ofSize:size,weight:weight))
-        case .strip: return .monospacedSystemFont(ofSize:size,weight:weight)
-        }
-    }
-    private static func design(_ design:NSFontDescriptor.SystemDesign,_ size:CGFloat,_ weight:NSFont.Weight,base:NSFont?=nil)->NSFont {
-        let base=base ?? .systemFont(ofSize:size,weight:weight)
-        return base.fontDescriptor.withDesign(design).flatMap{NSFont(descriptor:$0,size:size)} ?? base
-    }
+    static func digits(_ size:CGFloat,_ weight:NSFont.Weight = .medium)->NSFont {.monospacedDigitSystemFont(ofSize:size,weight:weight)}
 }
 
 /// Açık ve koyu değerler yan yana; HealthTests yazı kontrastını ikisinde de denetler.
@@ -64,51 +29,25 @@ struct Tone {
     }
 }
 
-struct Palette {
-    let background:Tone,surface:Tone,line:Tone
-    let text:Tone,dim:Tone,faint:Tone
-    /// Seçili denetim ve iz çizgisi; `onAccent` üstündeki yazı.
-    let accent:Tone,onAccent:Tone
-    let busy:Tone,attention:Tone
-    let down:Tone,up:Tone
-    /// `.color` yönünün durum alanı (üstündeki yazı beyaz).
-    let calmField:Tone,busyField:Tone,attentionField:Tone,networkField:Tone
-
-    func status(_ severity:Severity)->NSColor { switch severity {case .calm: return accent.color; case .busy: return busy.color; case .attention: return attention.color} }
-    func field(_ severity:Severity)->NSColor { switch severity {case .calm: return calmField.color; case .busy: return busyField.color; case .attention: return attentionField.color} }
-
-    private static let fields=(Tone(0x0B6A50,0x0E5E48),Tone(0x9A4F00,0x8A4700),Tone(0xB0301F,0x9E2B1C),Tone(0x1F55A5,0x1D4A8E))
-    private init(_ background:Tone,_ surface:Tone,_ line:Tone,_ text:Tone,_ dim:Tone,_ faint:Tone,_ accent:Tone,_ onAccent:Tone,_ down:Tone,_ up:Tone) {
-        self.background=background;self.surface=surface;self.line=line;self.text=text;self.dim=dim;self.faint=faint
-        self.accent=accent;self.onAccent=onAccent;self.down=down;self.up=up
-        busy=Tone(0x8F5200,0xFFB648);attention=Tone(0xBF2F20,0xFF8375)
-        (calmField,busyField,attentionField,networkField)=Self.fields
-    }
-    static let plain=Palette(Tone(0xF3F3F5,0x1E1F21),Tone(0xFFFFFF,0x2A2B2E),Tone(0xE1E1E6,0x3B3C40),Tone(0x1B1C1E,0xF3F3F5),Tone(0x54555B,0xBDBEC4),Tone(0x64656C,0xA0A1A9),
-                             Tone(0x0B7455,0x46D39A),Tone(0xFFFFFF,0x06251A),Tone(0x1D5FB4,0x74B4FF),Tone(0xA8480F,0xFFA06B))
-    static let color=Palette(Tone(0xFFFFFF,0x17191C),Tone(0xF1F4F3,0x24282B),Tone(0xDDE3E1,0x363B3F),Tone(0x15211D,0xF2F6F4),Tone(0x4B5954,0xB9C3BF),Tone(0x5B6964,0x9DA8A4),
-                             Tone(0x0B6A50,0x4AD6A6),Tone(0xFFFFFF,0x06251A),Tone(0x1F55A5,0x7DB6FF),Tone(0x9C4A12,0xFFA873))
-    static let strip=Palette(Tone(0xF8FAFB,0x121518),Tone(0xF8FAFB,0x121518),Tone(0xDCE3E7,0x2A3137),Tone(0x12181C,0xEDF2F4),Tone(0x4A565D,0xB0BBC1),Tone(0x5C6970,0x929EA5),
-                             Tone(0x08704E,0x3ED598),Tone(0xFFFFFF,0x04231A),Tone(0x1B5CB0,0x6FB3FF),Tone(0xA4450E,0xFF9C66))
+enum Palette {
+    static let background=Tone(0xF3F3F5,0x1E1F21),surface=Tone(0xFFFFFF,0x2A2B2E),line=Tone(0xE1E1E6,0x3B3C40)
+    static let text=Tone(0x1B1C1E,0xF3F3F5),dim=Tone(0x54555B,0xBDBEC4),faint=Tone(0x64656C,0xA0A1A9)
+    /// Seçili denetim ve sakin durum; `onAccent` üstündeki yazı.
+    static let accent=Tone(0x0B7455,0x46D39A),onAccent=Tone(0xFFFFFF,0x06251A)
+    static let busy=Tone(0x8F5200,0xFFB648),attention=Tone(0xBF2F20,0xFF8375)
+    static let down=Tone(0x1D5FB4,0x74B4FF),up=Tone(0xA8480F,0xFFA06B)
 }
 
-/// Görünümlerin kullandığı renk adları; seçili yöne bağlıdır.
+/// Görünümlerin kullandığı renkler; açık ve koyu görünümü kendiliğinden izler.
 enum Vital {
-    private static var p:Palette {Look.current.palette}
-    static var background:NSColor {p.background.color}
-    static var surface:NSColor {p.surface.color}
-    static var line:NSColor {p.line.color}
-    static var text:NSColor {p.text.color}
-    static var dim:NSColor {p.dim.color}
-    static var faint:NSColor {p.faint.color}
-    static var cpu:NSColor {p.accent.color}
-    static var onAccent:NSColor {p.onAccent.color}
-    static var heat:NSColor {p.busy.color}
-    static var alert:NSColor {p.attention.color}
-    static var down:NSColor {p.down.color}
-    static var up:NSColor {p.up.color}
+    static let background=Palette.background.color,surface=Palette.surface.color,line=Palette.line.color
+    static let text=Palette.text.color,dim=Palette.dim.color,faint=Palette.faint.color
+    static let cpu=Palette.accent.color,onAccent=Palette.onAccent.color
+    static let heat=Palette.busy.color,alert=Palette.attention.color
+    static let down=Palette.down.color,up=Palette.up.color
     /// Uygulama simgesiyle aynı işaret renkleri.
     static let markStart=Tone.rgb(0x1FB980),markEnd=Tone.rgb(0x2E9BE6)
+    static func status(_ severity:Severity)->NSColor {switch severity {case .calm: return cpu; case .busy: return heat; case .attention: return alert}}
 }
 
 // MARK: Yerleşim yardımcıları
@@ -163,44 +102,29 @@ class FillView: NSView {
     override func updateLayer(){layer?.backgroundColor=fill.cgColor;layer?.cornerRadius=radius;layer?.cornerCurve = .continuous}
 }
 final class Surface: FillView {
-    init(){super.init(Look.current == .strip ? .clear:Vital.surface,radius:Look.current.radius);translatesAutoresizingMaskIntoConstraints=false}
+    init(){super.init(Vital.surface,radius:Style.cardRadius);translatesAutoresizingMaskIntoConstraints=false}
     required init?(coder:NSCoder){fatalError()}
 }
 func hairline(width:CGFloat?=nil)->NSView { FillView(Vital.line).size(width:width,height:1) }
 
 /// Bölüm başlığı: normal yazım, büyük harf dizisi yok.
-func caption(_ text:String,color:NSColor=Vital.dim)->NSTextField { label(text,Look.current.font(12,.semibold),color) }
+func caption(_ text:String,color:NSColor=Vital.dim)->NSTextField { label(text,Style.font(12,.semibold),color) }
 
-/// Son ölçümlerin izi. `mirror` verilirse ikinci seri eksenin altına çizilir.
+/// İndirme ve gönderme izi: `down` eksenin üstünde, `up` altında. En yüksek değere göre ölçeklenir.
 final class TraceView: NSView {
-    var values:[Double]=[] {didSet{needsDisplay=true}}
-    var mirror:[Double]? {didSet{needsDisplay=true}}
-    var color:NSColor=Vital.cpu {didSet{needsDisplay=true}}
-    var mirrorColor:NSColor=Vital.up
-    var axisColor:NSColor=Vital.line
-    /// Sabit üst sınır (yüzdeler için 100). nil ise görünen en yüksek değere göre ölçeklenir.
-    var ceiling:Double?=100
-    var floorValue:Double=1
-    var fillAlpha:CGFloat=0.12
-    var lineWidth:CGFloat=1.5
-    /// Eşit aralıklı dikey zaman çizgisi sayısı.
-    var ticks=0
-    override var isFlipped:Bool {false}
+    var down:[Double]=[] {didSet{needsDisplay=true}}
+    var up:[Double]=[] {didSet{needsDisplay=true}}
+    /// Çok küçük trafik grafiği doldurmasın (bayt/sn).
+    private let floorValue:Double=8_000
     override func draw(_ dirtyRect:NSRect) {
         let rect=bounds.insetBy(dx:0,dy:2)
-        if ticks>0 {
-            Vital.line.setFill()
-            for i in 0...ticks {NSRect(x:min(bounds.maxX-1,bounds.width*CGFloat(i)/CGFloat(ticks)),y:0,width:1,height:bounds.height).fill()}
-        }
-        if let mirror {
-            axisColor.setFill();NSRect(x:rect.minX,y:rect.midY-0.5,width:rect.width,height:1).fill()
-            plot(values,in:NSRect(x:rect.minX,y:rect.midY+1,width:rect.width,height:rect.height/2-1),color:color,flip:false)
-            plot(mirror,in:NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height/2-1),color:mirrorColor,flip:true)
-        } else {plot(values,in:rect,color:color,flip:false)}
+        Vital.line.setFill();NSRect(x:rect.minX,y:rect.midY-0.5,width:rect.width,height:1).fill()
+        plot(down,in:NSRect(x:rect.minX,y:rect.midY+1,width:rect.width,height:rect.height/2-1),color:Vital.down,flip:false)
+        plot(up,in:NSRect(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height/2-1),color:Vital.up,flip:true)
     }
     private func plot(_ data:[Double],in rect:NSRect,color:NSColor,flip:Bool) {
         guard data.count>1 else {return}
-        let top=ceiling ?? max(floorValue,(data.max() ?? 0)*1.15)
+        let top=max(floorValue,(data.max() ?? 0)*1.15)
         let step=rect.width/CGFloat(Series.capacity-1),start=rect.maxX-step*CGFloat(data.count-1)
         func point(_ i:Int)->NSPoint {
             let f=CGFloat(min(1,max(0,data[i]/top)))
@@ -208,12 +132,10 @@ final class TraceView: NSView {
         }
         let line=NSBezierPath();line.move(to:point(0))
         for i in 1..<data.count {line.line(to:point(i))}
-        if fillAlpha>0 {
-            let area=line.copy() as! NSBezierPath,base=flip ? rect.maxY:rect.minY
-            area.line(to:NSPoint(x:rect.maxX,y:base));area.line(to:NSPoint(x:start,y:base));area.close()
-            color.withAlphaComponent(fillAlpha).setFill();area.fill()
-        }
-        color.setStroke();line.lineWidth=lineWidth;line.lineCapStyle = .round;line.lineJoinStyle = .round;line.stroke()
+        let area=line.copy() as! NSBezierPath,base=flip ? rect.maxY:rect.minY
+        area.line(to:NSPoint(x:rect.maxX,y:base));area.line(to:NSPoint(x:start,y:base));area.close()
+        color.withAlphaComponent(0.12).setFill();area.fill()
+        color.setStroke();line.lineWidth=1.5;line.lineCapStyle = .round;line.lineJoinStyle = .round;line.stroke()
     }
 }
 
@@ -250,7 +172,7 @@ enum NabizMark {
 
 /// Düğme: dolgu zemin, üzerine gelince ve klavye odağında belirginleşir.
 final class PillButton: NSButton {
-    enum Kind { case normal,quiet,onField,primary }
+    enum Kind { case normal,quiet,primary }
     private var hovering=false {didSet{needsDisplay=true}}
     private let kind:Kind
     init(title:String?=nil,symbol:String?=nil,tip:String,kind:Kind = .normal,target:AnyObject?,action:Selector) {
@@ -267,22 +189,21 @@ final class PillButton: NSButton {
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self))
     }
     required init?(coder:NSCoder){fatalError()}
-    private var foreground:NSColor {switch kind {case .onField: return .white; case .quiet: return Vital.dim; case .primary: return Vital.onAccent; case .normal: return Vital.text}}
+    private var foreground:NSColor {switch kind {case .quiet: return Vital.dim; case .primary: return Vital.onAccent; case .normal: return Vital.text}}
     func setTitle(_ text:String) {
         guard !text.isEmpty else {title="";return}
-        attributedTitle=NSAttributedString(string:text,attributes:[.font:Look.current.font(12,.medium),.foregroundColor:foreground])
+        attributedTitle=NSAttributedString(string:text,attributes:[.font:Style.font(12,.medium),.foregroundColor:foreground])
         setAccessibilityLabel(text);invalidateIntrinsicContentSize()
     }
     func setSymbol(_ symbol:String,tip:String){image=symbolImage(symbol,12,.semibold);toolTip=tip;if title.isEmpty {setAccessibilityLabel(tip)}}
     override var wantsUpdateLayer:Bool {true}
     override var intrinsicContentSize:NSSize {var s=super.intrinsicContentSize;if !title.isEmpty {s.width+=20};return s}
-    private var radius:CGFloat {Look.current == .strip ? 4:Look.current == .color ? 14:7}
+    private let radius=Style.controlRadius
     override func updateLayer() {
         layer?.cornerRadius=radius;layer?.cornerCurve = .continuous
         if kind == .primary {layer?.backgroundColor=Vital.cpu.withAlphaComponent(isHighlighted ? 0.8:hovering ? 0.9:1).cgColor;return}
-        let base:NSColor=kind == .onField ? .white:Vital.text
-        let rest:CGFloat=kind == .quiet ? 0:kind == .onField ? 0.18:0.07
-        layer?.backgroundColor=base.withAlphaComponent(isHighlighted ? rest+0.12:hovering ? rest+0.07:rest).cgColor
+        let rest:CGFloat=kind == .quiet ? 0:0.07
+        layer?.backgroundColor=Vital.text.withAlphaComponent(isHighlighted ? rest+0.12:hovering ? rest+0.07:rest).cgColor
     }
     override func drawFocusRingMask(){NSBezierPath(roundedRect:bounds,xRadius:radius,yRadius:radius).fill()}
     override var focusRingMaskBounds:NSRect {bounds}
@@ -319,10 +240,10 @@ final class PulseSwitch: NSControl {
 final class PulseSegments: NSControl {
     let labels:[String]
     var selectedSegment=0 {didSet{needsDisplay=true;setAccessibilityValue(labels.indices.contains(selectedSegment) ? labels[selectedSegment]:"");updateElements()}}
-    private let labelFont=Look.current.font(12,.medium)
+    private let labelFont=Style.font(12,.medium)
     private lazy var widths:[CGFloat]=labels.map{ceil(NSAttributedString(string:$0,attributes:[.font:labelFont]).size().width)+20}
     private var elements:[SegmentElement]=[]
-    private var radius:CGFloat {Look.current == .strip ? 4:Look.current == .color ? 13:7}
+    private let radius=Style.controlRadius
     init(labels:[String]) {
         self.labels=labels;super.init(frame:.zero);translatesAutoresizingMaskIntoConstraints=false
         focusRingType = .exterior;setAccessibilityElement(true);setAccessibilityRole(.radioGroup)
@@ -378,8 +299,8 @@ final class ChipButton: NSButton {
     }
     required init?(coder:NSCoder){fatalError()}
     override var state:NSControl.StateValue {didSet{needsDisplay=true}}
-    private var radius:CGFloat {Look.current == .strip ? 4:Look.current == .color ? 13:7}
-    private var line:NSAttributedString {NSAttributedString(string:text,attributes:[.font:Look.current.font(12,.medium),.foregroundColor:state == .on ? Vital.onAccent:Vital.dim])}
+    private let radius=Style.controlRadius
+    private var line:NSAttributedString {NSAttributedString(string:text,attributes:[.font:Style.font(12,.medium),.foregroundColor:state == .on ? Vital.onAccent:Vital.dim])}
     override var intrinsicContentSize:NSSize {NSSize(width:ceil(line.size().width)+32,height:26)}
     override func draw(_ dirtyRect:NSRect) {
         let shape=NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:radius,yRadius:radius),on=state == .on

@@ -139,10 +139,10 @@ if !viewsOnly {Prefs.networkMode=1;Prefs.menuItems=[.cpu]}
 // Yüzdeler bütün Mac'e oranla; örnek simgeler diskteki uygulamalardan.
 func sampleApps(_ a:Double,_ b:Double,_ c:Double)->[AppLoad] {
     let cores=Double(ProcessInfo.processInfo.activeProcessorCount)
-    return zip(["Xcode","Safari","Music"],[a,b,c]).map{AppLoad(name:$0,cpu:$1*cores)}
+    return zip(["Xcode","Safari",L("Müzik","Music")],[a,b,c]).map{AppLoad(name:$0,cpu:$1*cores)}
 }
 AppsView.iconSource={name in
-    let id=["Xcode":"com.apple.dt.Xcode","Safari":"com.apple.Safari","Music":"com.apple.Music"][name] ?? ""
+    let id=["Xcode":"com.apple.dt.Xcode","Safari":"com.apple.Safari",L("Müzik","Music"):"com.apple.Music"][name] ?? ""
     return NSWorkspace.shared.urlForApplication(withBundleIdentifier:id).map{NSWorkspace.shared.icon(forFile:$0.path)}
 }
 let base=Snapshot(cpu:38,gpu:21,memoryValid:true,ramUsed:15.4*1073741824,ramTotal:24*1073741824,compressed:2.1*1073741824,swap:0.1*1073741824,pressure:1,temperature:nil,fans:[],diskFree:644.2*1073741824,download:4_600_000,upload:96_000,today:Traffic(received:3_400_000_000,sent:212_000_000),week:Traffic(received:18_900_000_000,sent:1_240_000_000),cpuUser:27,cpuSystem:11,sensors:false,liveApps:sampleApps(18,6,2),storageError:nil,date:Date(),month:Traffic(received:42_000_000_000,sent:3_100_000_000),total:Traffic(received:188_000_000_000,sent:52_000_000_000),since:"2026-11-07",diskTotal:994*1_000_000_000)
@@ -167,13 +167,13 @@ for h in 0..<24 {
 hist.busiest="14:00–15:00";hist.traffic=Traffic(received:3_400_000_000,sent:212_000_000)
 hist.applications=sampleApps(48,14,6)
 if viewsOnly {
-    // Yalnız görünümler: seçili yön (--look), açık ve koyu, ayrı PNG'ler.
+    // Yalnız görünümler: açık ve koyu, ayrı PNG'ler.
     Prefs.networkMode=1
     var busyTraces=traces;for i in 0..<20 {var t=base;t.cpu=Double(88+(i*7)%9);busyTraces.add(t)}
     var hot=base;hot.cpu=94;hot.liveApps=sampleApps(71,9,2)
     for (mode,dark) in [("light",false),("dark",true)] {
         NSApp.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
-        func save(_ rep:NSBitmapImageRep,_ name:String){try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"\(out)/\(Look.current.rawValue)-\(name)-\(mode).png"))}
+        func save(_ rep:NSBitmapImageRep,_ name:String){try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"\(out)/\(name)-\(mode).png"))}
         func panel<P:BasePanel>(_ p:P,_ update:(P)->Void)->NSBitmapImageRep {update(p);return panelRep(p,dark:dark)}
         save(panel(SystemPanel()){$0.update(base,traces:traces)},"system")
         save(panel(SystemPanel()){$0.update(hot,traces:busyTraces)},"busy")
@@ -190,7 +190,7 @@ if viewsOnly {
 }
 let settings=SettingsController()
 let history=HistoryController();history.display(hist,recording:true)
-compose("01",title:L("Mac'inizin nabzı, menü çubuğunda","Your Mac's pulse, in the menu bar"),subtitle:L("İşlemci, bellek, GPU ve ısı tek bakışta, canlı grafiklerle.","CPU, memory, GPU and thermal state at a glance, with live graphs."),images:[panelRep(sys,dark:true)],menuHighlight:0)
+compose("01",title:L("Mac'inizin nabzı, menü çubuğunda","Your Mac's pulse, in the menu bar"),subtitle:L("İyi durumda mı, değilse neden: sade bir cümleyle.","Is it doing fine, and if not, why: in one plain sentence."),images:[panelRep(sys,dark:true)],menuHighlight:0)
 compose("02",title:L("İndirme ve gönderme, ayrı ayrı","Download and upload, side by side"),subtitle:L("Canlı hız grafiği, bugün ve son 7 günün trafiği.","A live speed graph plus today's and the last 7 days' traffic."),images:[panelRep(net,dark:true)],menuHighlight:1)
 compose("03",title:L("İki öğe, iki panel","Two items, two panels"),subtitle:L("Menü çubuğunda az yer kaplar; her öğe kendi panelini açar.","Takes little menu bar space; each item opens its own panel."),images:[panelRep(sys,dark:true),panelRep(net,dark:true)],layout:.stack)
 compose("04",title:L("Mac'iniz ne zaman zorlandı?","When did your Mac work hardest?"),subtitle:L("İsteğe bağlı 14 günlük geçmiş, yalnız bu Mac'te saklanır.","Optional 14-day history, stored only on this Mac."),images:[windowRep(history.window!,dark:true)])

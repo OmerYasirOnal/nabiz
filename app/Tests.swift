@@ -110,7 +110,7 @@ func runSelfTests() throws {
     let corrected=clock.consume(["en0":Traffic(received:300,sent:0)],at:start.addingTimeInterval(-3600),uptime:103)
     precondition(corrected.down==100)
     precondition(saturatedSum(UInt64.max,1)==UInt64.max)
-    precondition(compactSpeed(.nan)=="—" && dominantTraffic(.infinity,nil)=="—")
+    precondition(compactSpeed(.nan)==noValue && dominantTraffic(.infinity,nil)==noValue)
     precondition(dominantTraffic(Double(UInt64.max),0,total:true)=="↓ 999+TB")
     precondition(safeProcessName("App\n\tTest")=="AppTest")
     let sideDir=directory.appendingPathComponent("sidecar-link")

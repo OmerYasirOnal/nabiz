@@ -32,7 +32,7 @@ struct Snapshot {
     var diskTotal: Double?
 }
 
-func percent(_ value: Double?) -> String { value.map { String(format: "%.0f%%", $0) } ?? "—" }
+func percent(_ value: Double?) -> String { value.map { String(format: "%.0f%%", $0) } ?? noValue }
 func gib(_ value: Double) -> String { String(format: "%.1f", value / 1_073_741_824) }
 func rate(_ value: Double?) -> String { compactSpeed(value).replacingOccurrences(of:"/s",with:L("/sn","/s")) }
 func finiteCount(_ value:Double)->UInt64 {
@@ -48,7 +48,7 @@ func compactBytes(_ count:UInt64)->String {
     return value>=99.95 || index==0 ? String(format:"%.0f%@",value,units[index]):String(format:"%.1f%@",value,units[index])
 }
 func compactSpeed(_ value:Double?)->String {
-    guard let value=value,value.isFinite else{return "—"}
+    guard let value=value,value.isFinite else{return noValue}
     var v=max(0,value)/1000,index=0
     let units=["KB/s","MB/s","GB/s","TB/s"]
     while v>=999.5 && index<3 {v/=1000;index+=1}
@@ -59,7 +59,7 @@ func compactSpeed(_ value:Double?)->String {
 /// İki yön birlikte: menü çubuğunda iki kısa satır.
 func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     func one(_ value:Double?)->String {
-        guard let value,value.isFinite else {return "—"}
+        guard let value,value.isFinite else {return noValue}
         let text=total ? compactBytes(finiteCount(value)):compactSpeed(value).replacingOccurrences(of:"/s",with:"")
         return String(text.dropLast()) // "MB" → "M": dar öğeye sığsın
     }
@@ -67,7 +67,7 @@ func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
 }
 func dominantTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     let down=down.flatMap{$0.isFinite && $0>=0 ? $0:nil},up=up.flatMap{$0.isFinite && $0>=0 ? $0:nil}
-    guard down != nil || up != nil else{return "—"}
+    guard down != nil || up != nil else{return noValue}
     let received=down ?? 0,sent=up ?? 0,isUpload=sent>received
     let value=max(received,sent)
     return (isUpload ? "↑ ":"↓ ")+(total ? compactBytes(finiteCount(value)):compactSpeed(value))
