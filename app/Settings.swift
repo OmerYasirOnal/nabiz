@@ -41,7 +41,7 @@ enum Prefs {
         guard store.object(forKey:"setupVersion")==nil else {return}
         store.set(1,forKey:"setupVersion")
         guard !existingData,!knownKeys.contains(where:{store.object(forKey:$0) != nil}) else {return}
-        menuItems=[.status,.cpu];networkMode=0;showPanelOnLaunch=false;panelDetails=false
+        menuItems=[.status];networkMode=1;showPanelOnLaunch=false;panelDetails=false
         welcomePending=true
     }
     static var welcomePending:Bool { get{bool("welcomePending",false)} set{store.set(newValue,forKey:"welcomePending")} }

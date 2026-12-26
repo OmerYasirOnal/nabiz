@@ -1,10 +1,11 @@
 import AppKit
 
-// Menü çubuğu öğeleri: seçilen ölçüler yan yana; büyük, yuvarlak rakam ve altında ince bir gösterge.
+// Menü çubuğu öğeleri. Sistem: Nabız çizgisi, Mac çalıştıkça soldan sağa dolar; istenirse rakamlar da eklenir.
+// Ağ: indirme ve gönderme hızı iki kısa satırda. İkisi de her yeni ölçümde bir kez atar, arada durur (pil).
 // Genişlik en geniş olası değere göre bir kez hesaplanır; rakamlar değişince öğe kaymaz.
 final class MenuMeter: NSView {
     enum Section { case metric, network }
-    /// Sistem öğesinin bir parçası. `value` yüzdedir; durum simgesinde boştur.
+    /// Sistem öğesinin bir parçası. `value` yüzdedir; durum çizgisinde işlemci yüküdür.
     struct Item:Equatable {
         var kind:MenuItem
         var value:Double?
@@ -12,9 +13,29 @@ final class MenuMeter: NSView {
         var symbol:String? {switch kind {case .status: return nil; case .cpu: return Metric.cpu.symbol; case .memory: return Metric.memory.symbol; case .gpu: return Metric.gpu.symbol}}
     }
     var section:Section = .metric
-    var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {needsDisplay=true}}}
+    var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {from=oldValue.first{$0.kind == .status}?.value;needsDisplay=true}}}
     var traffic=noValue {didSet{if oldValue != traffic {needsDisplay=true}}}
     var paused=false {didSet{if oldValue != paused {needsDisplay=true}}}
+    /// Atışın ilerlemesi 0...1; nil iken öğe durgundur.
+    private var progress:Double?,from:Double?,beatTimer:Timer?
+    /// Yeni ölçüm geldi: bir kez at. Hareketi azalt, düşük güç kipi ya da görünmeyen öğe: atma.
+    func beat() {
+        guard !paused,progress==nil,let window,window.occlusionState.contains(.visible),
+              section == .metric ? items.contains(where:{$0.kind == .status}):hasTraffic,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,!ProcessInfo.processInfo.isLowPowerModeEnabled else {return}
+        let start=ProcessInfo.processInfo.systemUptime,load=items.first{$0.kind == .status}?.value ?? 0
+        let duration=section == .network ? 0.8:1.0-0.45*min(100,max(0,load))/100 // Yük arttıkça hızlanır.
+        progress=0
+        let timer=Timer(timeInterval:1/30,repeats:true) { [weak self] timer in
+            guard let self else {timer.invalidate();return}
+            let p=(ProcessInfo.processInfo.systemUptime-start)/duration
+            self.progress=p<1 ? p:nil;self.needsDisplay=true
+            if p>=1 {timer.invalidate();self.beatTimer=nil}
+        }
+        beatTimer=timer;RunLoop.main.add(timer,forMode:.common)
+    }
+    override func viewDidMoveToWindow(){super.viewDidMoveToWindow();if window==nil {beatTimer?.invalidate();beatTimer=nil;progress=nil}}
+    private var hasTraffic:Bool {traffic.contains{("1"..."9").contains($0)}}
     /// Herhangi bir parça dikkat istiyorsa.
     var alert:Bool {items.contains{$0.alert}}
     /// Birden çok rakam yan yanaysa hangisinin ne olduğu simgeyle ayrılır.
@@ -31,9 +52,10 @@ final class MenuMeter: NSView {
     private static func width(_ s:String,_ f:NSFont)->CGFloat {ceil(NSAttributedString(string:s,attributes:[.font:f]).size().width)}
     private static let metricWidth=width("100",valueFont)+width("%",percentFont)+3
     private static let networkWidth=max(width("99.9",valueFont),width("↓ MB/s",unitFont))+4
-    private static let pairWidth=width("↓ 99.9M",pairFont)+4
-    private static let gap:CGFloat=7,symbolWidth:CGFloat=14
-    private func width(_ item:Item)->CGFloat {item.kind == .status ? 16:Self.metricWidth+(labelled ? Self.symbolWidth:0)}
+    private static let arrowWidth:CGFloat=10
+    private static let pairWidth=arrowWidth+max(width("999K",pairFont),width("9.9M",pairFont))+1
+    private static let gap:CGFloat=7,symbolWidth:CGFloat=14,statusWidth:CGFloat=22
+    private func width(_ item:Item)->CGFloat {item.kind == .status ? Self.statusWidth:Self.metricWidth+(labelled ? Self.symbolWidth:0)}
     var preferredWidth:CGFloat {
         if section == .network {return traffic.contains("\n") ? Self.pairWidth:Self.networkWidth}
         return paused ? 16:items.reduce(0){$0+width($1)}+Self.gap*CGFloat(max(0,items.count-1))
@@ -52,7 +74,7 @@ final class MenuMeter: NSView {
             var x=(bounds.width-preferredWidth)/2
             for item in items {
                 let slot=NSRect(x:x,y:offset,width:width(item),height:22)
-                item.kind == .status ? drawPulse(in:slot,alert:item.alert):drawValue(item,in:slot)
+                item.kind == .status ? drawPulse(item,in:slot):drawValue(item,in:slot)
                 x+=slot.width+Self.gap
             }
             return
@@ -60,8 +82,12 @@ final class MenuMeter: NSView {
         let valueColor=paused ? secondary:foreground
         let lines=traffic.split(separator:"\n").map(String.init)
         if lines.count==2 {
-            centered(lines[0],font:Self.pairFont,color:valueColor,baseline:offset+12.5)
-            centered(lines[1],font:Self.pairFont,color:valueColor,baseline:offset+2)
+            for (i,line) in lines.enumerated() {
+                let baseline=offset+(i==0 ? 12.5:2),amount=String(line.dropFirst(2))
+                let text=NSAttributedString(string:amount,attributes:[.font:Self.pairFont,.foregroundColor:valueColor])
+                text.draw(at:NSPoint(x:bounds.midX+preferredWidth/2-0.5-text.size().width,y:baseline+Self.pairFont.descender))
+                drawArrow(down:line.hasPrefix("↓"),active:!paused && amount.contains{("1"..."9").contains($0)},x:bounds.midX-preferredWidth/2+3.5,midY:baseline+3.4)
+            }
             return
         }
         let parts=traffic.split(separator:" ",maxSplits:1).map(String.init)
@@ -97,19 +123,48 @@ final class MenuMeter: NSView {
         NSColor.labelColor.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:track,xRadius:1.25,yRadius:1.25).fill()
         guard let value=item.value else {return}
         var fill=track;fill.size.width=max(track.height,track.width*CGFloat(min(100,max(0,value)))/100)
-        tint.setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
+        (item.alert ? NSColor.systemOrange:Vital.cpu).setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
     }
-    /// Durum simgesi: Nabız çizgisi. Dikkat gerekince turuncu olur ve köşesine nokta gelir (yalnız renge bağlı değil).
-    private func drawPulse(in slot:NSRect,alert:Bool) {
-        let path=NSBezierPath(),s=slot.width/1024*0.98,x0=slot.minX+(slot.width-1024*s)/2
-        for (i,p) in NabizMark.points.enumerated() {
-            let point=NSPoint(x:x0+p.x*s,y:slot.minY+11+(512-p.y)*s)
-            i==0 ? path.move(to:point):path.line(to:point)
+    /// Renkli yön oku; veri akarken atışta yönüne doğru kayar, boşta soluktur.
+    private func drawArrow(down:Bool,active:Bool,x:CGFloat,midY:CGFloat) {
+        let sign:CGFloat=down ? -1:1,shift=active ? sign*CGFloat(sin(.pi*(progress ?? 0)))*0.7:0
+        let tip=NSPoint(x:x,y:midY+sign*3+shift),path=NSBezierPath()
+        path.move(to:NSPoint(x:x,y:midY-sign*3+shift));path.line(to:tip)
+        path.move(to:NSPoint(x:x-2.2,y:tip.y-sign*2.2));path.line(to:tip);path.line(to:NSPoint(x:x+2.2,y:tip.y-sign*2.2))
+        path.lineWidth=1.5;path.lineCapStyle = .round;path.lineJoinStyle = .round
+        (down ? Vital.down:Vital.up).withAlphaComponent(active ? 1:0.45).setStroke();path.stroke()
+    }
+    /// Durum: Nabız çizgisi. Dolu kısım işlemci yüküdür. Dikkat gerekince turuncu olur ve köşesine nokta gelir (yalnız renge bağlı değil).
+    private func drawPulse(_ item:Item,in slot:NSRect) {
+        let marks=NabizMark.points,scale=(slot.width-2)/(marks[marks.count-1].x-marks[0].x)
+        let swell=1+0.3*CGFloat(sin(.pi*(progress ?? 0)))
+        let line=marks.map{NSPoint(x:slot.minX+1+($0.x-marks[0].x)*scale,y:slot.minY+11+(512-$0.y)*scale*swell)}
+        let color:NSColor=item.alert ? .systemOrange:Vital.cpu
+        func stroke(_ points:[NSPoint],_ color:NSColor) {
+            let path=NSBezierPath();for (i,p) in points.enumerated() {i==0 ? path.move(to:p):path.line(to:p)}
+            path.lineWidth=1.9;path.lineCapStyle = .round;path.lineJoinStyle = .round;color.setStroke();path.stroke()
         }
-        path.lineWidth=1.6;path.lineCapStyle = .round;path.lineJoinStyle = .round
-        let color:NSColor=alert ? .systemOrange:.labelColor
-        color.setStroke();path.stroke()
-        if alert {color.setFill();NSBezierPath(ovalIn:NSRect(x:slot.maxX-4.5,y:slot.minY+15.5,width:4.5,height:4.5)).fill()}
+        stroke(line,NSColor.labelColor.withAlphaComponent(0.3))
+        if let value=item.value {
+            let ease=progress.map{min(1,$0*2)} ?? 1,shown=(from ?? value)+(value-(from ?? value))*ease
+            stroke(Self.cut(line,CGFloat(min(100,max(4,shown)))/100),color)
+        }
+        if let progress { // Çizgi boyunca geçen parlak nokta.
+            let p=Self.cut(line,CGFloat(progress)).last ?? line[0],r=1.9*CGFloat(sin(.pi*progress))
+            NSColor.labelColor.setFill();NSBezierPath(ovalIn:NSRect(x:p.x-r,y:p.y-r,width:2*r,height:2*r)).fill()
+        }
+        if item.alert {color.setFill();NSBezierPath(ovalIn:NSRect(x:slot.maxX-4.5,y:slot.minY+16.5,width:4.5,height:4.5)).fill()}
+    }
+    /// Kırık çizginin baştan `part` (0...1) kadarı.
+    static func cut(_ points:[NSPoint],_ part:CGFloat)->[NSPoint] {
+        let lengths=zip(points,points.dropFirst()).map{hypot($1.x-$0.x,$1.y-$0.y)}
+        var left=lengths.reduce(0,+)*min(1,max(0,part)),result=[points[0]]
+        for (i,length) in lengths.enumerated() {
+            let a=points[i],b=points[i+1]
+            if left<length {let t=left/length;result.append(NSPoint(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t));break}
+            result.append(b);left-=length
+        }
+        return result
     }
     private func drawPause(color:NSColor,offset:CGFloat) {
         color.setFill()

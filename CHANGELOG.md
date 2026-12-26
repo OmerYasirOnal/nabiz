@@ -12,7 +12,8 @@ Changes you can notice as a user. Version numbers match `version=` in `app/build
 - History now also counts time when the processor was busy or memory ran short, not only heat.
 - Switch between the System and Network panels with one click.
 - Network panel: traffic this month and in total.
-- The network menu bar item can show download and upload together on two lines, now the default.
+- New menu bar design: a pulse line that fills as your Mac works and beats with every reading. Numbers are optional.
+- The network menu bar item shows download and upload together, in less space.
 - The list of busiest apps can be turned off.
 - Mac App Store version: may ask for a rating with the system dialog, only in a calm moment after you open the panel yourself.
 - Fixed: network totals could miss a moment each time 4 GB had passed.

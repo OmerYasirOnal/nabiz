@@ -65,7 +65,7 @@ func drawMenuBar(highlight:Int?) {
     }
 }
 var systemX:CGFloat=0,networkX:CGFloat=0
-let systemMeterShot:MenuMeter={let m=MenuMeter();m.items=[.init(kind:.cpu,value:38)];return m}()
+let systemMeterShot:MenuMeter={let m=MenuMeter();m.items=[.init(kind:.status,value:38)];return m}()
 let networkMeterShot:MenuMeter={let m=MenuMeter();m.section = .network;m.traffic=localNumber(pairTraffic(4_600_000,96_000));return m}()
 func background() {
     let rect=NSRect(x:0,y:0,width:W,height:H)
@@ -135,7 +135,7 @@ func compose(_ name:String,title:String,subtitle:String,images:[NSBitmapImageRep
 Prefs.store=UserDefaults(suiteName:"nabiz-shots")!;UserDefaults.standard.removePersistentDomain(forName:"nabiz-shots")
 Prefs.prepare(existingData:false)
 let viewsOnly=CommandLine.arguments.contains("--views")
-if !viewsOnly {Prefs.networkMode=1;Prefs.menuItems=[.cpu]}
+if !viewsOnly {Prefs.networkMode=1;Prefs.menuItems=[.status]}
 // Yüzdeler bütün Mac'e oranla; örnek simgeler diskteki uygulamalardan.
 func sampleApps(_ a:Double,_ b:Double,_ c:Double)->[AppLoad] {
     let cores=Double(ProcessInfo.processInfo.activeProcessorCount)

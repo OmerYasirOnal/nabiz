@@ -22,6 +22,9 @@ func runSelfTests() throws {
     precondition(dominantTraffic(5000,1200000)=="↑ 1.2MB/s")
     precondition(compactSpeed(800)=="0.8KB/s")
     precondition(pairTraffic(4_600_000,96_000)=="↓ 4.6M\n↑ 96K")
+    precondition(pairTraffic(999_600,120_400_000)=="↓ 1.0M\n↑ 120M" && pairTraffic(0,1e18)=="↓ 0K\n↑ 999T")
+    let half=MenuMeter.cut([NSPoint(x:0,y:0),NSPoint(x:10,y:0),NSPoint(x:10,y:10)],0.75)
+    precondition(half.count==3 && half[2]==NSPoint(x:10,y:5))
     let days=["2026-11-30":Traffic(received:5,sent:1),"2026-12-01":Traffic(received:7,sent:2),"2026-12-04":Traffic(received:11,sent:3)]
     precondition(trafficSum(days).received==23 && trafficSum(days,prefix:"2026-12").received==18 && trafficSum(days,prefix:"2026-12").sent==5)
     precondition(compactSpeed(1000000)=="1.0MB/s")

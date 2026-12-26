@@ -57,11 +57,13 @@ func compactSpeed(_ value:Double?)->String {
     return String(format:decimals ? "%.1f%@":"%.0f%@",v,units[index])
 }
 /// İki yön birlikte: menü çubuğunda iki kısa satır.
-func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
+func pairTraffic(_ down:Double?,_ up:Double?)->String {
+    // En çok üç rakam ve bir harf: "96K", "4.6M", "120M".
     func one(_ value:Double?)->String {
         guard let value,value.isFinite else {return noValue}
-        let text=total ? compactBytes(finiteCount(value)):compactSpeed(value).replacingOccurrences(of:"/s",with:"")
-        return String(text.dropLast()) // "MB" → "M": dar öğeye sığsın
+        var v=max(0,value)/1000,index=0
+        while v>=999.5 && index<3 {v/=1000;index+=1}
+        return String(format:index>0 && v<9.95 ? "%.1f%@":"%.0f%@",min(999,v),["K","M","G","T"][index])
     }
     return "↓ "+one(down)+"\n↑ "+one(up)
 }
@@ -278,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let sample = self.reader.sample()
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, !self.paused,self.sampleGeneration==generation else { return }
-                self.last = sample;self.traces.add(sample); self.renderStatus()
+                self.last = sample;self.traces.add(sample); self.renderStatus();self.menuMeter.beat();self.networkMeter.beat()
                 if self.systemPopover.isShown { self.systemPanel.update(sample,traces:self.traces) }
                 if self.networkPopover.isShown { self.networkPanel.update(sample,traces:self.traces) }
                 if self.historyWindow?.window?.isVisible == true && sample.date.timeIntervalSince(self.lastHistoryRefresh)>=30 {
@@ -292,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let total=Prefs.networkMode==2
         var down=total ? last.map{Double($0.today.received)} : last?.download
         var up=total ? last.map{Double($0.today.sent)} : last?.upload
-        if Prefs.networkDirection==3 {return localNumber(pairTraffic(down,up,total:total))}
+        if Prefs.networkDirection==3 {return localNumber(pairTraffic(down,up))}
         switch Prefs.networkDirection { case 1: up=nil; if down==nil && last != nil {down=0}; case 2: down=nil; if up==nil && last != nil {up=0}; default: break }
         if Prefs.networkDirection==2,let up {
             return localNumber("↑ "+(total ? compactBytes(finiteCount(up)):compactSpeed(up)))
@@ -307,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let warn=Prefs.highlight && !paused
         menuMeter.items=items.map { item in
             switch item {
-            case .status: return .init(kind:item,value:nil,alert:warn && (verdict?.severity ?? .calm) > .calm)
+            case .status: return .init(kind:item,value:last?.cpu?.rounded(),alert:warn && (verdict?.severity ?? .calm) > .calm)
             case .cpu: return .init(kind:item,value:last?.cpu?.rounded(),alert:warn && (load ?? 0)>=Double(Prefs.cpuThreshold))
             case .memory: return .init(kind:item,value:ram?.rounded(),alert:warn && (last?.pressure ?? 0)>=2)
             case .gpu: return .init(kind:item,value:last?.gpu?.rounded())

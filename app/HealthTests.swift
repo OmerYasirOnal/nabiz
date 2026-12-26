@@ -56,7 +56,7 @@ func runHealthTests() {
     precondition(Prefs.menuItems==[.memory] && Prefs.networkMode==2 && Prefs.cpuThreshold==70 && !Prefs.liveApps && !Prefs.welcomePending)
     // Yeni kurulum: sade başlar, bir kez karşılanır.
     fresh();Prefs.prepare(existingData:false)
-    precondition(Prefs.menuItems==[.status,.cpu] && Prefs.networkMode==0 && !Prefs.showPanelOnLaunch && !Prefs.panelDetails && Prefs.welcomePending)
+    precondition(Prefs.menuItems==[.status] && Prefs.networkMode==1 && !Prefs.showPanelOnLaunch && !Prefs.panelDetails && Prefs.welcomePending)
     Prefs.welcomePending=false;Prefs.prepare(existingData:false);precondition(!Prefs.welcomePending)
     // Sistem öğesi ağ açıkken gizlenir, son seçimle geri gelir; ikisi birden gizlenemez.
     fresh(["menuMode":1]);Prefs.systemItemVisible=false

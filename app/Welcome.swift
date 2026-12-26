@@ -6,9 +6,9 @@ final class WelcomeController:NSWindowController,NSWindowDelegate {
     struct Choice {
         let title:String,note:String,items:[MenuItem],network:Bool
         static var all:[Choice] {[
-            Choice(title:L("Yalnız durum","Status only"),note:L("Küçük bir simge. Dikkat gerekince turuncu olur.","A small icon that turns orange when something needs attention."),items:[.status],network:false),
-            Choice(title:L("Durum ve işlemci","Status and processor"),note:L("Simgenin yanında ne kadar çalıştığını da gösterir.","Also shows how hard your Mac is working."),items:[.status,.cpu],network:false),
-            Choice(title:L("Daha çok bilgi","More detail"),note:L("İşlemci, bellek ve internet hızı.","Processor, memory and internet speed."),items:[.cpu,.memory],network:true),
+            Choice(title:L("Yalnız durum","Status only"),note:L("Mac çalıştıkça dolan bir çizgi. Dikkat gerekince turuncu olur.","A line that fills as your Mac works. It turns orange when something needs attention."),items:[.status],network:false),
+            Choice(title:L("Durum ve internet","Status and internet"),note:L("Yanında anlık indirme ve gönderme hızı.","Adds your current download and upload speed."),items:[.status],network:true),
+            Choice(title:L("Daha çok bilgi","More detail"),note:L("İşlemci ve bellek yüzdesi, internet hızı.","Processor and memory percentages, internet speed."),items:[.cpu,.memory],network:true),
         ]}
     }
     static let width:CGFloat=400
@@ -64,7 +64,7 @@ private final class ChoiceCard: NSButton {
         super.init(frame:.zero);title="";isBordered=false;setButtonType(.pushOnPushOff);tag=index;self.target=target;self.action=action
         focusRingType = .exterior;size(width:WelcomeController.width,height:58)
         setAccessibilityRole(.radioButton);setAccessibilityLabel(choice.title);setAccessibilityHelp(choice.note)
-        let meter=MenuMeter();meter.items=choice.items.map{MenuMeter.Item(kind:$0,value:$0 == .status ? nil:$0 == .cpu ? 24:61)}
+        let meter=MenuMeter();meter.items=choice.items.map{MenuMeter.Item(kind:$0,value:$0 == .memory ? 61:38)}
         var shown:[NSView]=[meter]
         if choice.network {let net=MenuMeter();net.section = .network;net.traffic=localNumber(pairTraffic(4_600_000,96_000));shown.append(net)}
         for view in shown {view.setContentHuggingPriority(.required,for:.horizontal);view.size(height:22)}
