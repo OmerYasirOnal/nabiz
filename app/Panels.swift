@@ -134,10 +134,14 @@ final class AppsView: NSView {
         let card=Surface();embed(card);embed(vstack([title,box],spacing:5),12,11);widthAnchor.constraint(equalToConstant:BasePanel.width).isActive=true
     }
     required init?(coder:NSCoder){fatalError()}
+    private var waiting=true
+    /// Duraklatılınca ilk ölçüm gelmeyecek; "Ölçülüyor" asılı kalmasın.
+    var paused=false {didSet{if waiting {message.stringValue=waitingText}}}
+    private var waitingText:String {paused ? L("Duraklatıldı","Paused"):L("Ölçülüyor…","Measuring…")}
     func set(_ apps:[AppLoad]?) {
-        let shown=apps ?? []
+        let shown=apps ?? [];waiting=apps==nil
         message.isHidden = !shown.isEmpty
-        message.stringValue=apps==nil ? L("Ölçülüyor…","Measuring…"):L("Şu an belirgin bir yük yok.","Nothing is using much power right now.")
+        message.stringValue=waiting ? waitingText:L("Şu an belirgin bir yük yok.","Nothing is using much power right now.")
         for (index,row) in rows.enumerated() {
             guard index<shown.count else {row.view.isHidden=true;continue}
             let app=shown[index],share=Health.share(app.cpu);row.view.isHidden=false
@@ -275,6 +279,7 @@ final class SystemPanel: BasePanel {
     }
     override func applyDetails(_ shown:Bool){super.applyDetails(shown);details.show(shown)}
     override func refreshHeader() {
+        apps.paused=paused
         if paused {header.set(Self.pausedVerdict,symbol:"pause.circle.fill",tint:Vital.faint)}
         else {header.set(verdict ?? Verdict(severity:.calm,headline:L("Ölçüm bekleniyor","Waiting for a reading"),detail:L("İlk değerler birkaç saniye içinde gelir.","The first values arrive in a few seconds.")),symbol:verdict==nil ? "hourglass":nil)}
     }
