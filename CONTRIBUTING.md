@@ -16,7 +16,7 @@ NABIZ_DEV=1 ./build.zsh                              # "Nabız Dev", runs next t
 ./check.zsh "build/dev/Nabiz Dev.app"                # signature, sandbox and live metric checks
 ```
 
-This needs a code signing identity (set `NABIZ_SIGN_IDENTITY` unless you have exactly one *Developer ID Application*). Without one you can still compile and run the self tests, which is what CI does:
+This needs a code signing identity (set `NABIZ_SIGN_IDENTITY` unless you have exactly one *Developer ID Application*). Without one you can still compile and run the self tests. GitHub does not run them, so please run them before a pull request:
 
 ```bash
 NABIZ_CI=1 ./build.zsh
@@ -29,7 +29,7 @@ For a change users will notice, add a line under "Unreleased" in [CHANGELOG.md](
 
 ## Releasing (maintainers)
 
-1. On `develop`, set `version` and `build_number` in `app/build.zsh` and rename the "Unreleased" section of `CHANGELOG.md` to `## X.Y`. `./app/release.zsh check` confirms they agree and that nothing is left unreleased.
+1. Run the self tests. On `develop`, set `version` and `build_number` in `app/build.zsh` and rename the "Unreleased" section of `CHANGELOG.md` to `## X.Y`. `./app/release.zsh check` confirms they agree and that nothing is left unreleased.
 2. Merge `develop` into `main` with a pull request.
 3. Tag that commit on `main` as `vX.Y` and push the tag.
 4. Approve the run in the `production` environment. It signs with Developer ID, notarizes and creates a **draft** release with a universal zip and its SHA-256.

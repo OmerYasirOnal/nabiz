@@ -53,7 +53,7 @@ Mac App Store sürümü sandbox nedeniyle sıcaklık ve fan hızı yerine macOS 
 
 | Dal | Ne için | GitHub Actions ne yapar |
 | --- | --- | --- |
-| `develop` | Geliştirme. Pull request'ler buraya açılır. | Her push ve pull request'te derler ve kendi testlerini çalıştırır; her push'ta bir **Nabız Dev** uygulaması yükler. |
+| `develop` | Geliştirme. Pull request'ler buraya açılır. | Uygulama kodu değişince indirilebilir bir **Nabız Dev** uygulaması derler. |
 | `main` | Yayın. Web sitesi de buradaki `docs/` klasöründen çıkar. | Üzerindeki `vX.Y` etiketi, elle onaydan sonra imzalı ve noter onaylı bir taslak sürüm hazırlar (evrensel zip ve SHA-256). |
 
 **Nabız Dev** ayrı ada, kimliğe ve veriye sahiptir; kurulu Nabız'ın yanında çalışır (`NABIZ_DEV=1 ./build.zsh`). Actions'tan inen kopya ad-hoc imzalıdır ve noter onayı yoktur: macOS, Sistem Ayarları → Gizlilik ve Güvenlik altında izin vermenizi ister, yeni derlemede tekrar sorabilir. Ayrıntı: [CHANGELOG.md](CHANGELOG.md) ve [CONTRIBUTING.md](CONTRIBUTING.md) (İngilizce).

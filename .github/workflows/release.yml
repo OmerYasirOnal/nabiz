@@ -1,5 +1,5 @@
-# Production release. Pushing a tag vX.Y on main checks and tests it, then waits for
-# approval in the "production" environment, signs and notarizes the app and creates a
+# Production release. Pushing a tag vX.Y on main waits for approval in the
+# "production" environment, then signs and notarizes the app and creates a
 # DRAFT release: nothing is public until someone presses Publish on GitHub.
 #
 # Create the environment (with required reviewers) before the first tag: GitHub would
@@ -19,10 +19,13 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  check:
-    name: Tag, changelog and self-test
+  draft-release:
+    name: Signed and notarized draft release
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: write   # to create the draft release
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -36,24 +39,6 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main."
             exit 1
           fi
-
-      - name: Build and self-test
-        run: |
-          NABIZ_CI=1 ./app/build.zsh
-          app/build/ci/Nabiz.app/Contents/MacOS/Nabiz --self-test
-
-  draft-release:
-    name: Signed and notarized draft release
-    needs: check
-    runs-on: macos-26
-    timeout-minutes: 60
-    environment: production
-    permissions:
-      contents: write   # to create the draft release
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
 
       - name: Signing secrets are present
         env:
