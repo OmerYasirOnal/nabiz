@@ -26,6 +26,9 @@ case ${1:-build} in
   check)
     [[ -z ${2:-} || $2 == "v$version" ]] || fail "Etiket $2, ama build.zsh sürümü $version (beklenen v$version)."
     notes >/dev/null
+    unreleased=$(awk '/^## / { found = ($0 == "## Unreleased"); next } found' "$source_dir/../CHANGELOG.md")
+    [[ -z "${unreleased//[[:space:]]/}" ]] \
+      || fail "CHANGELOG.md içinde yayınlanmamış maddeler var: version= değerini yükseltip \"## Unreleased\" başlığını o sürüm yapın."
     print -r -- "$version"
     exit 0 ;;
   notes) notes; exit 0 ;;

@@ -25,11 +25,11 @@ build/ci/Nabiz.app/Contents/MacOS/Nabiz --self-test
 
 A `NABIZ_CI=1` build is ad-hoc signed and only for testing. Do not install or share it.
 
-For a change users will notice, add a line to [CHANGELOG.md](CHANGELOG.md).
+For a change users will notice, add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 
 ## Releasing (maintainers)
 
-1. On `develop`, set `version` and `build_number` in `app/build.zsh` and add the `## X.Y` section to `CHANGELOG.md`. `./app/release.zsh check` confirms they agree.
+1. On `develop`, set `version` and `build_number` in `app/build.zsh` and rename the "Unreleased" section of `CHANGELOG.md` to `## X.Y`. `./app/release.zsh check` confirms they agree and that nothing is left unreleased.
 2. Merge `develop` into `main` with a pull request.
 3. Tag that commit on `main` as `vX.Y` and push the tag.
 4. Approve the run in the `production` environment. It signs with Developer ID, notarizes and creates a **draft** release with a universal zip and its SHA-256.
