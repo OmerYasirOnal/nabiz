@@ -210,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var settingsWindow:SettingsController?
     var welcomeWindow:WelcomeController?
     var lastHistoryRefresh=Date.distantPast
+    private let launchDate=Date()
     private var quiet:Bool { CommandLine.arguments.contains("--benchmark") || CommandLine.arguments.contains("--menu-layout") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -353,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         DispatchQueue.main.async { [weak self] in self?.showPanel(network:false) }
         return false
     }
-    private func showPanel(network:Bool) {
+    private func showPanel(network:Bool,userInitiated:Bool=false) {
         let popover=network ? networkPopover:systemPopover
         let other=network ? systemPopover:networkPopover
         if other.isShown {other.performClose(nil)}
@@ -370,6 +371,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.activate(ignoringOtherApps: true)
         popover.appearance=NSApp.effectiveAppearance // Yoksa menü çubuğunun görünümünü alır, ayarı izlemez.
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if userInitiated && !quiet { considerReview(popover) }
+    }
+    /// Puan isteği yalnız kullanıcının kendi açtığı, sakin panelde ve panel birkaç saniye öndeyken (Review.swift).
+    private func considerReview(_ popover:NSPopover) {
+        StoreReview.recordUsage()
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.5) { [weak self] in
+            guard let self=self,popover.isShown,let sample=self.last else {return}
+            let alerting=self.menuMeter.alert || (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold) || sample.pressure>=2 || thermalLevel()>=2
+            StoreReview.requestIfAppropriate(moment:ReviewMoment(userOpenedPanel:true,sessionSeconds:Date().timeIntervalSince(self.launchDate),alerting:alerting,paused:self.paused,storageError:sample.storageError != nil))
+        }
     }
     func popoverDidClose(_ notification: Notification) {
         if (notification.object as? NSPopover) === systemPopover { queue.async{[weak self] in self?.reader.liveApps=false} }
@@ -378,7 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let network=sender === networkStatus.button
         if NSApp.currentEvent?.type == .rightMouseUp { showMenu(network ? networkStatus:status,network:network); return }
         let popover=network ? networkPopover:systemPopover
-        if popover.isShown { popover.performClose(nil) } else { showPanel(network:network) }
+        if popover.isShown { popover.performClose(nil) } else { showPanel(network:network,userInitiated:true) }
     }
     private func choice(_ title:String,_ tag:Int,_ selected:Bool,_ action:Selector)->NSMenuItem {
         let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self;item.tag=tag;item.state=selected ? .on:.off;return item

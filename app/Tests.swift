@@ -142,5 +142,61 @@ func runSelfTests() throws {
     precondition(Ledger(directory:importedDir).totals[Ledger.day(start)]?.received==123)
     do {_=try copyLegacyRecords(source:source,directory:importedDir);preconditionFailure("Import overwrote a database")} catch ImportFailure.destinationExists {}
     do {_=try copyLegacyRecords(source:corruptDir.appendingPathComponent("metrics.sqlite3"),directory:directory.appendingPathComponent("bad-import"));preconditionFailure("Imported invalid bytes")} catch ImportFailure.invalidDatabase {}
-    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates and safe app names")
+    try runReviewPolicyTests()
+    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names and review timing")
+}
+
+/// Puan isteği kararı: sabit tarihler, Gregoryen takvim ve UTC ile deterministik.
+func runReviewPolicyTests() throws {
+    var calendar=Calendar(identifier:.gregorian);calendar.timeZone=TimeZone(identifier:"UTC")!
+    let t0=Date(timeIntervalSince1970:1_780_000_000) // sabit an
+    let day:TimeInterval=86_400
+    let calm=ReviewMoment(userOpenedPanel:true,sessionSeconds:3600,alerting:false,paused:false,storageError:false)
+    // Aynı gün birden çok açılış tek gün sayılır; üç ayrı gün gerekir.
+    var state=ReviewState()
+    state=ReviewPolicy.recordUsage(state,now:t0,calendar:calendar)
+    state=ReviewPolicy.recordUsage(state,now:t0.addingTimeInterval(60),calendar:calendar)
+    precondition(state.usageDays==1)
+    precondition(!ReviewPolicy.decide(state,moment:calm,version:"1.7",now:t0))
+    state=ReviewPolicy.recordUsage(state,now:t0.addingTimeInterval(day),calendar:calendar)
+    precondition(state.usageDays==2 && !ReviewPolicy.decide(state,moment:calm,version:"1.7",now:t0.addingTimeInterval(day)))
+    let third=t0.addingTimeInterval(2*day)
+    state=ReviewPolicy.recordUsage(state,now:third,calendar:calendar)
+    precondition(state.usageDays==3 && ReviewPolicy.decide(state,moment:calm,version:"1.7",now:third))
+    // Uyarı, duraklatma, kayıt hatası, kendiliğinden açılış ya da yeni açılış anında asla.
+    for bad in [ReviewMoment(userOpenedPanel:true,sessionSeconds:3600,alerting:true,paused:false,storageError:false),
+                ReviewMoment(userOpenedPanel:true,sessionSeconds:3600,alerting:false,paused:true,storageError:false),
+                ReviewMoment(userOpenedPanel:true,sessionSeconds:3600,alerting:false,paused:false,storageError:true),
+                ReviewMoment(userOpenedPanel:false,sessionSeconds:3600,alerting:false,paused:false,storageError:false),
+                ReviewMoment(userOpenedPanel:true,sessionSeconds:30,alerting:false,paused:false,storageError:false)] {
+        precondition(!ReviewPolicy.decide(state,moment:bad,version:"1.7",now:third))
+    }
+    precondition(!ReviewPolicy.decide(state,moment:calm,version:"",now:third))
+    // Sürüm başına bir kez.
+    state=ReviewPolicy.markRequested(state,version:"1.7",now:third)
+    precondition(!ReviewPolicy.decide(state,moment:calm,version:"1.7",now:third.addingTimeInterval(400*day)))
+    // Yeni sürümde bile 30 gün dolmadan yok; 30. günde var.
+    precondition(!ReviewPolicy.decide(state,moment:calm,version:"1.8",now:third.addingTimeInterval(29*day)))
+    precondition(ReviewPolicy.decide(state,moment:calm,version:"1.8",now:third.addingTimeInterval(30*day)))
+    // Gün sınırı: 23:59 ve ertesi 00:01 iki ayrı gün.
+    let midnight=calendar.startOfDay(for:t0).addingTimeInterval(day)
+    var edge=ReviewPolicy.recordUsage(ReviewState(),now:midnight.addingTimeInterval(-60),calendar:calendar)
+    edge=ReviewPolicy.recordUsage(edge,now:midnight.addingTimeInterval(60),calendar:calendar)
+    precondition(edge.usageDays==2)
+    // UserDefaults gidiş-dönüşü: yalnız bu testin geçici alanı.
+    let suite="nabiz-review-test-"+UUID().uuidString
+    let defaults=UserDefaults(suiteName:suite)!
+    defer {defaults.removePersistentDomain(forName:suite)}
+    let store=ReviewStore(defaults:defaults)
+    precondition(store.state==ReviewState())
+    store.state=state
+    precondition(ReviewStore(defaults:defaults).state==state)
+    // Kaynaktan derlenen sürümde istek hiç yapılmaz ve sayaç yazılmaz.
+    #if !NABIZ_APPSTORE
+    precondition(!StoreReview.isAppStoreCopy)
+    let fresh=ReviewStore(defaults:defaults);fresh.state=ReviewState()
+    StoreReview.recordUsage(store:fresh,now:third)
+    precondition(fresh.state.usageDays==0)
+    precondition(!StoreReview.requestIfAppropriate(moment:calm,store:fresh,now:third))
+    #endif
 }
