@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 
 func runSelfTests() throws {
+    runHealthTests()
     var addresses:UnsafeMutablePointer<ifaddrs>?
     if getifaddrs(&addresses)==0 {
         defer {freeifaddrs(addresses)}
@@ -109,7 +110,7 @@ func runSelfTests() throws {
     let corrected=clock.consume(["en0":Traffic(received:300,sent:0)],at:start.addingTimeInterval(-3600),uptime:103)
     precondition(corrected.down==100)
     precondition(saturatedSum(UInt64.max,1)==UInt64.max)
-    precondition(compactSpeed(.nan)=="—" && dominantTraffic(.infinity,nil)=="—")
+    precondition(compactSpeed(.nan)==noValue && dominantTraffic(.infinity,nil)==noValue)
     precondition(dominantTraffic(Double(UInt64.max),0,total:true)=="↓ 999+TB")
     precondition(safeProcessName("App\n\tTest")=="AppTest")
     let sideDir=directory.appendingPathComponent("sidecar-link")
@@ -142,7 +143,8 @@ func runSelfTests() throws {
     do {_=try copyLegacyRecords(source:source,directory:importedDir);preconditionFailure("Import overwrote a database")} catch ImportFailure.destinationExists {}
     do {_=try copyLegacyRecords(source:corruptDir.appendingPathComponent("metrics.sqlite3"),directory:directory.appendingPathComponent("bad-import"));preconditionFailure("Imported invalid bytes")} catch ImportFailure.invalidDatabase {}
     try runReviewPolicyTests()
-    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names and review timing")
+    try runLoadHistoryTests()
+    print("PASS: 64-bit network deltas, interface changes/reset, restart/gap, midnight split, persistent totals, history opt-in, idempotent history, retry after lock, safe storage paths/permissions, monotonic rates, safe app names, review timing and load history")
 }
 
 /// Puan isteği kararı: sabit tarihler, Gregoryen takvim ve UTC ile deterministik.

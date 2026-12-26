@@ -1,18 +1,24 @@
 import AppKit
 
-// Menü çubuğu öğeleri (1.6): iki satır yerine büyük, yuvarlak rakam ve altında ince bir gösterge.
+// Menü çubuğu öğeleri: seçilen ölçüler yan yana; büyük, yuvarlak rakam ve altında ince bir gösterge.
 // Genişlik en geniş olası değere göre bir kez hesaplanır; rakamlar değişince öğe kaymaz.
 final class MenuMeter: NSView {
     enum Section { case metric, network }
+    /// Sistem öğesinin bir parçası. `value` yüzdedir; durum simgesinde boştur.
+    struct Item:Equatable {
+        var kind:MenuItem
+        var value:Double?
+        var alert=false
+        var symbol:String? {switch kind {case .status: return nil; case .cpu: return Metric.cpu.symbol; case .memory: return Metric.memory.symbol; case .gpu: return Metric.gpu.symbol}}
+    }
     var section:Section = .metric
-    var mode=0 {didSet{if oldValue != mode {needsDisplay=true}}}
-    var metric="—" {didSet{if oldValue != metric {needsDisplay=true}}}
-    /// 0...100; sistem öğesinin altındaki ince çubuğu doldurur.
-    var level:Double? {didSet{if oldValue != level {needsDisplay=true}}}
-    var traffic="—" {didSet{if oldValue != traffic {needsDisplay=true}}}
+    var items:[Item]=[Item(kind:.cpu)] {didSet{if oldValue != items {needsDisplay=true}}}
+    var traffic=noValue {didSet{if oldValue != traffic {needsDisplay=true}}}
     var paused=false {didSet{if oldValue != paused {needsDisplay=true}}}
-    /// Eşik aşıldığında değer ve çubuk turuncu çizilir (Ayarlar › Yüksek CPU'da vurgula).
-    var alert=false {didSet{if oldValue != alert {needsDisplay=true}}}
+    /// Herhangi bir parça dikkat istiyorsa.
+    var alert:Bool {items.contains{$0.alert}}
+    /// Birden çok rakam yan yanaysa hangisinin ne olduğu simgeyle ayrılır.
+    private var labelled:Bool {items.filter{$0.kind != .status}.count>1}
 
     private static func rounded(_ size:CGFloat,_ weight:NSFont.Weight)->NSFont {
         let base=NSFont.monospacedDigitSystemFont(ofSize:size,weight:weight)
@@ -26,7 +32,13 @@ final class MenuMeter: NSView {
     private static let metricWidth=width("100",valueFont)+width("%",percentFont)+3
     private static let networkWidth=max(width("99.9",valueFont),width("↓ MB/s",unitFont))+4
     private static let pairWidth=width("↓ 99.9M",pairFont)+4
-    var preferredWidth:CGFloat { section == .network ? (traffic.contains("\n") ? Self.pairWidth:Self.networkWidth) : (mode==2 || paused ? 16:Self.metricWidth) }
+    private static let gap:CGFloat=7,symbolWidth:CGFloat=14
+    private func width(_ item:Item)->CGFloat {item.kind == .status ? 16:Self.metricWidth+(labelled ? Self.symbolWidth:0)}
+    var preferredWidth:CGFloat {
+        if section == .network {return traffic.contains("\n") ? Self.pairWidth:Self.networkWidth}
+        return paused ? 16:items.reduce(0){$0+width($1)}+Self.gap*CGFloat(max(0,items.count-1))
+    }
+    override var intrinsicContentSize:NSSize {NSSize(width:preferredWidth,height:22)}
 
     override func hitTest(_ point:NSPoint)->NSView? { nil }
     override func viewDidChangeEffectiveAppearance() { needsDisplay=true }
@@ -37,27 +49,11 @@ final class MenuMeter: NSView {
         let offset=(bounds.height-22)/2
         if section == .metric {
             if paused { drawPause(color:secondary,offset:offset); return }
-            if mode==2 { drawPulse(color:foreground,offset:offset); return }
-            let tint:NSColor=alert ? .systemOrange:foreground
-            // Rakam ve küçük yüzde işareti tek parça ortalanır.
-            let number=metric.replacingOccurrences(of:"%",with:"")
-            let line=NSMutableAttributedString(string:number,attributes:[.font:Self.valueFont,.foregroundColor:tint])
-            if number != "—" {line.append(NSAttributedString(string:"%",attributes:[.font:Self.percentFont,.foregroundColor:tint.withAlphaComponent(0.75)]))}
-            let size=line.size()
-            line.draw(at:NSPoint(x:(bounds.width-size.width)/2,y:offset+8.5+Self.valueFont.descender))
-            // İnce gösterge: RAM modunda dört bölmeli, CPU modunda düz.
-            let track=NSRect(x:3,y:offset+2.5,width:bounds.width-6,height:2.5)
-            foreground.withAlphaComponent(0.18).setFill()
-            NSBezierPath(roundedRect:track,xRadius:1.25,yRadius:1.25).fill()
-            if let level {
-                var fill=track;fill.size.width=max(track.height,track.width*CGFloat(min(100,max(0,level)))/100)
-                tint.setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
-            }
-            if mode==1 {
-                NSColor.clear.setFill()
-                NSGraphicsContext.current?.compositingOperation = .clear
-                for i in 1..<4 {NSRect(x:track.minX+track.width*CGFloat(i)/4-0.5,y:track.minY,width:1,height:track.height).fill()}
-                NSGraphicsContext.current?.compositingOperation = .sourceOver
+            var x=(bounds.width-preferredWidth)/2
+            for item in items {
+                let slot=NSRect(x:x,y:offset,width:width(item),height:22)
+                item.kind == .status ? drawPulse(in:slot,alert:item.alert):drawValue(item,in:slot)
+                x+=slot.width+Self.gap
             }
             return
         }
@@ -81,16 +77,39 @@ final class MenuMeter: NSView {
         let line=NSAttributedString(string:value,attributes:[.font:font,.foregroundColor:color])
         line.draw(at:NSPoint(x:(bounds.width-line.size().width)/2,y:baseline+font.descender))
     }
-    /// Kısa mod: Nabız logosundaki nabız çizgisi, menü çubuğu renginde.
-    private func drawPulse(color:NSColor,offset:CGFloat) {
-        let path=NSBezierPath()
-        let s=bounds.width/1024*0.98,x0=(bounds.width-1024*s)/2
+    /// Rakam, küçük yüzde işareti ve altında ince gösterge.
+    private func drawValue(_ item:Item,in slot:NSRect) {
+        let tint:NSColor=item.alert ? .systemOrange:.labelColor
+        var area=slot
+        if labelled,let name=item.symbol,let image=symbolImage(name,9.5,.semibold)?.withSymbolConfiguration(.init(paletteColors:[tint.withAlphaComponent(0.8)]).applying(.init(pointSize:9.5,weight:.semibold))) {
+            image.draw(in:NSRect(x:slot.minX,y:slot.minY+(22-image.size.height)/2,width:image.size.width,height:image.size.height))
+            area.origin.x+=Self.symbolWidth;area.size.width-=Self.symbolWidth
+        }
+        let number=NSAttributedString(string:item.value.map{String(format:"%.0f",$0)} ?? noValue,attributes:[.font:Self.valueFont,.foregroundColor:tint])
+        let sign=NSAttributedString(string:"%",attributes:[.font:Self.percentFont,.foregroundColor:tint.withAlphaComponent(0.75)])
+        // Türkçede yüzde işareti rakamın önündedir.
+        let line=NSMutableAttributedString()
+        if item.value != nil && appIsTurkish {line.append(sign)}
+        line.append(number)
+        if item.value != nil && !appIsTurkish {line.append(sign)}
+        line.draw(at:NSPoint(x:area.midX-line.size().width/2,y:slot.minY+8.5+Self.valueFont.descender))
+        let track=NSRect(x:area.minX+3,y:slot.minY+2.5,width:area.width-6,height:2.5)
+        NSColor.labelColor.withAlphaComponent(0.18).setFill();NSBezierPath(roundedRect:track,xRadius:1.25,yRadius:1.25).fill()
+        guard let value=item.value else {return}
+        var fill=track;fill.size.width=max(track.height,track.width*CGFloat(min(100,max(0,value)))/100)
+        tint.setFill();NSBezierPath(roundedRect:fill,xRadius:1.25,yRadius:1.25).fill()
+    }
+    /// Durum simgesi: Nabız çizgisi. Dikkat gerekince turuncu olur ve köşesine nokta gelir (yalnız renge bağlı değil).
+    private func drawPulse(in slot:NSRect,alert:Bool) {
+        let path=NSBezierPath(),s=slot.width/1024*0.98,x0=slot.minX+(slot.width-1024*s)/2
         for (i,p) in NabizMark.points.enumerated() {
-            let point=NSPoint(x:x0+p.x*s,y:offset+11+(512-p.y)*s)
+            let point=NSPoint(x:x0+p.x*s,y:slot.minY+11+(512-p.y)*s)
             i==0 ? path.move(to:point):path.line(to:point)
         }
         path.lineWidth=1.6;path.lineCapStyle = .round;path.lineJoinStyle = .round
+        let color:NSColor=alert ? .systemOrange:.labelColor
         color.setStroke();path.stroke()
+        if alert {color.setFill();NSBezierPath(ovalIn:NSRect(x:slot.maxX-4.5,y:slot.minY+15.5,width:4.5,height:4.5)).fill()}
     }
     private func drawPause(color:NSColor,offset:CGFloat) {
         color.setFill()

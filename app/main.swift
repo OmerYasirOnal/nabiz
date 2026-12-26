@@ -29,9 +29,10 @@ struct Snapshot {
     var total = Traffic()
     /// İlk kayıtlı gün (yyyy-MM-dd); "toplam" bu günden itibarendir.
     var since: String?
+    var diskTotal: Double?
 }
 
-func percent(_ value: Double?) -> String { value.map { String(format: "%.0f%%", $0) } ?? "—" }
+func percent(_ value: Double?) -> String { value.map { String(format: "%.0f%%", $0) } ?? noValue }
 func gib(_ value: Double) -> String { String(format: "%.1f", value / 1_073_741_824) }
 func rate(_ value: Double?) -> String { compactSpeed(value).replacingOccurrences(of:"/s",with:L("/sn","/s")) }
 func finiteCount(_ value:Double)->UInt64 {
@@ -47,7 +48,7 @@ func compactBytes(_ count:UInt64)->String {
     return value>=99.95 || index==0 ? String(format:"%.0f%@",value,units[index]):String(format:"%.1f%@",value,units[index])
 }
 func compactSpeed(_ value:Double?)->String {
-    guard let value=value,value.isFinite else{return "—"}
+    guard let value=value,value.isFinite else{return noValue}
     var v=max(0,value)/1000,index=0
     let units=["KB/s","MB/s","GB/s","TB/s"]
     while v>=999.5 && index<3 {v/=1000;index+=1}
@@ -58,7 +59,7 @@ func compactSpeed(_ value:Double?)->String {
 /// İki yön birlikte: menü çubuğunda iki kısa satır.
 func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     func one(_ value:Double?)->String {
-        guard let value,value.isFinite else {return "—"}
+        guard let value,value.isFinite else {return noValue}
         let text=total ? compactBytes(finiteCount(value)):compactSpeed(value).replacingOccurrences(of:"/s",with:"")
         return String(text.dropLast()) // "MB" → "M": dar öğeye sığsın
     }
@@ -66,7 +67,7 @@ func pairTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
 }
 func dominantTraffic(_ down:Double?,_ up:Double?,total:Bool=false)->String {
     let down=down.flatMap{$0.isFinite && $0>=0 ? $0:nil},up=up.flatMap{$0.isFinite && $0>=0 ? $0:nil}
-    guard down != nil || up != nil else{return "—"}
+    guard down != nil || up != nil else{return noValue}
     let received=down ?? 0,sent=up ?? 0,isUpload=sent>received
     let value=max(received,sent)
     return (isUpload ? "↑ ":"↓ ")+(total ? compactBytes(finiteCount(value)):compactSpeed(value))
@@ -88,6 +89,7 @@ final class Reader {
     private var previous: MBHost?
     private var lastDiskSample:TimeInterval = -.infinity
     private var diskFree:Double?
+    private var diskTotal:Double?
     private let homeVolume=URL(fileURLWithPath:NSHomeDirectory())
     private var network=NetworkTracker()
     private let ledger:Ledger?
@@ -158,8 +160,8 @@ final class Reader {
             return (rpm, maxima[index])
         }
         if uptime-lastDiskSample>=60 {
-            let volume=try? homeVolume.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey])
-            diskFree=volume?.volumeAvailableCapacityForImportantUsage.map(Double.init);lastDiskSample=uptime
+            let volume=try? homeVolume.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey,.volumeTotalCapacityKey])
+            diskFree=volume?.volumeAvailableCapacityForImportantUsage.map(Double.init);diskTotal=volume?.volumeTotalCapacity.map(Double.init);lastDiskSample=uptime
         }
         if historyEnabled && uptime-lastProcessSample>=30 {
             apps=processes.sample(at:ProcessInfo.processInfo.systemUptime);lastProcessSample=uptime
@@ -174,7 +176,7 @@ final class Reader {
         #else
         let high=fans.contains{($0.0 ?? 0)>=3500}
         #endif
-        ledger?.record(at:now,elapsed:traffic.seconds,high:high,temperature:temperatures.max(),apps:apps,enabled:historyEnabled)
+        ledger?.record(at:now,elapsed:traffic.seconds,high:high,temperature:temperatures.max(),apps:apps,enabled:historyEnabled,busy:(cpu ?? 0)>=HistoryTerms.busyCPU,tight:host.memory_valid && host.pressure>=2)
         ledger?.flushIfNeeded(uptime:uptime)
         let today=ledger?.totals[Ledger.day(now)] ?? Traffic()
         var week=Traffic()
@@ -184,7 +186,7 @@ final class Reader {
         }
         let totals=ledger?.totals ?? [:]
         let gpu = mb_gpu_read()
-        return Snapshot(cpu: cpu, gpu: gpu >= 0 ? gpu : nil, memoryValid: host.memory_valid, ramUsed: Double(host.ram_used), ramTotal: Double(host.ram_total), compressed: Double(host.ram_compressed), swap: Double(host.swap_used), pressure: Int(host.pressure), temperature: temperatures.max(), fans: fans, diskFree: diskFree, download: down, upload: up, today:today, week:week, cpuUser:user, cpuSystem:system, sensors:!temperatureKeys.isEmpty, liveApps:liveApps ? live:nil, storageError:ledger?.error, date: now, month:trafficSum(totals,prefix:String(Ledger.day(now).prefix(7))), total:trafficSum(totals), since:totals.keys.min())
+        return Snapshot(cpu: cpu, gpu: gpu >= 0 ? gpu : nil, memoryValid: host.memory_valid, ramUsed: Double(host.ram_used), ramTotal: Double(host.ram_total), compressed: Double(host.ram_compressed), swap: Double(host.swap_used), pressure: Int(host.pressure), temperature: temperatures.max(), fans: fans, diskFree: diskFree, download: down, upload: up, today:today, week:week, cpuUser:user, cpuSystem:system, sensors:!temperatureKeys.isEmpty, liveApps:liveApps ? live:nil, storageError:ledger?.error, date: now, month:trafficSum(totals,prefix:String(Ledger.day(now).prefix(7))), total:trafficSum(totals), since:totals.keys.min(), diskTotal:diskTotal)
     }
 }
 
@@ -206,8 +208,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var paused = false
     var historyWindow:HistoryController?
     var settingsWindow:SettingsController?
+    var welcomeWindow:WelcomeController?
     var lastHistoryRefresh=Date.distantPast
     private let launchDate=Date()
+    private var verdict:Verdict?
     private var quiet:Bool { CommandLine.arguments.contains("--benchmark") || CommandLine.arguments.contains("--menu-layout") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -215,16 +219,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Accessory apps have no default menu, so standard window shortcuts need wiring.
         let mainMenu=NSMenu(),appItem=NSMenuItem(),appMenu=NSMenu()
         mainMenu.addItem(appItem);appItem.submenu=appMenu
-        let settingsItem=appMenu.addItem(withTitle:"Ayarlar…",action:#selector(showSettings),keyEquivalent:",");settingsItem.target=self
-        appMenu.addItem(withTitle:"Pencereyi kapat",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
-        let quitItem=appMenu.addItem(withTitle:"Nabız’dan çık",action:#selector(quit),keyEquivalent:"q");quitItem.target=self
+        let settingsItem=appMenu.addItem(withTitle:L("Ayarlar…","Settings…"),action:#selector(showSettings),keyEquivalent:",");settingsItem.target=self
+        appMenu.addItem(withTitle:L("Pencereyi kapat","Close window"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let quitItem=appMenu.addItem(withTitle:L("Nabız’dan çık","Quit Nabız"),action:#selector(quit),keyEquivalent:"q");quitItem.target=self
         NSApp.mainMenu=mainMenu
+        Prefs.applyAppearance()
         networkMeter.section = .network
         networkStatus=makeStatus(networkMeter,name:"NabizNetwork",label:L("Nabız · ağ kullanımı","Nabız · network usage"))
         status=makeStatus(menuMeter,name:"NabizSystem",label:L("Nabız · sistem kullanımı","Nabız · system usage"))
-        let actions=PanelActions(history:{[weak self] in self?.showHistory()},settings:{[weak self] in self?.showSettings()},pause:{[weak self] in self?.togglePause()},quit:{NSApp.terminate(nil)})
+        let actions=PanelActions(history:{[weak self] in self?.showHistory()},settings:{[weak self] in self?.showSettings()},pause:{[weak self] in self?.togglePause()},quit:{NSApp.terminate(nil)},open:{[weak self] network in DispatchQueue.main.async{self?.showPanel(network:network)}})
         for (popover,panel) in [(systemPopover,systemPanel as BasePanel),(networkPopover,networkPanel as BasePanel)] {
-            panel.actions=actions;popover.contentViewController=panel;popover.behavior = .transient;popover.animates=false;popover.delegate=self;popover.appearance=NSAppearance(named:.darkAqua)
+            panel.actions=actions;popover.contentViewController=panel;popover.behavior = .transient;popover.animates=false;popover.delegate=self
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping), name: NSWorkspace.willSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(waking), name: NSWorkspace.didWakeNotification, object: nil)
@@ -253,8 +258,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // Geliştirici önizlemesi: belirli paneli/pencereyi açar.
             let target=CommandLine.arguments[index+1]
             DispatchQueue.main.asyncAfter(deadline:.now()+3.5) { [weak self] in
-                switch target { case "network": self?.showPanel(network:true); case "settings": self?.showSettings(); case "history": self?.showHistory(); default: self?.showPanel(network:false) }
+                switch target { case "network": self?.showPanel(network:true); case "settings": self?.showSettings(); case "history": self?.showHistory(); case "welcome": self?.showWelcome(); default: self?.showPanel(network:false) }
             }
+        } else if Prefs.welcomePending {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { [weak self] in self?.showWelcome() }
         } else if Prefs.showPanelOnLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showPanel(network:false) }
         }
@@ -285,40 +292,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let total=Prefs.networkMode==2
         var down=total ? last.map{Double($0.today.received)} : last?.download
         var up=total ? last.map{Double($0.today.sent)} : last?.upload
-        if Prefs.networkDirection==3 {return pairTraffic(down,up,total:total)}
+        if Prefs.networkDirection==3 {return localNumber(pairTraffic(down,up,total:total))}
         switch Prefs.networkDirection { case 1: up=nil; if down==nil && last != nil {down=0}; case 2: down=nil; if up==nil && last != nil {up=0}; default: break }
         if Prefs.networkDirection==2,let up {
-            return "↑ "+(total ? compactBytes(finiteCount(up)):compactSpeed(up))
+            return localNumber("↑ "+(total ? compactBytes(finiteCount(up)):compactSpeed(up)))
         }
-        return dominantTraffic(down,up,total:total)
+        return localNumber(dominantTraffic(down,up,total:total))
     }
     private func renderStatus() {
-        let menuMode=Prefs.menuMode,networkMode=Prefs.networkMode
-        let value: String
-        var hot=false
-        if menuMode==1,let sample=last {
-            value=percent(sample.memoryValid && sample.ramTotal>0 ? sample.ramUsed/sample.ramTotal*100:nil)
-            hot=Prefs.highlight && sample.pressure>=2
-        } else {
-            value=percent(last?.cpu)
-            hot=Prefs.highlight && (last?.cpu ?? 0)>=Double(Prefs.cpuThreshold)
+        let items=Prefs.menuItems,networkMode=Prefs.networkMode
+        let load=Health.sustained(traces.cpu.values,interval:Prefs.interval)
+        verdict=last.map{Health.evaluate($0,sustainedCPU:load,apps:[],thermal:thermalLevel(),threshold:Prefs.loadThreshold)}
+        let ram=last.flatMap{$0.memoryValid && $0.ramTotal>0 ? $0.ramUsed/$0.ramTotal*100:nil}
+        let warn=Prefs.highlight && !paused
+        menuMeter.items=items.map { item in
+            switch item {
+            case .status: return .init(kind:item,value:nil,alert:warn && (verdict?.severity ?? .calm) > .calm)
+            case .cpu: return .init(kind:item,value:last?.cpu?.rounded(),alert:warn && (load ?? 0)>=Double(Prefs.cpuThreshold))
+            case .memory: return .init(kind:item,value:ram?.rounded(),alert:warn && (last?.pressure ?? 0)>=2)
+            case .gpu: return .init(kind:item,value:last?.gpu?.rounded())
+            }
         }
+        menuMeter.paused=paused
+        if !items.isEmpty && status.length != menuMeter.preferredWidth {status.length=menuMeter.preferredWidth}
+        if status.isVisible != !items.isEmpty {status.isVisible = !items.isEmpty}
+        if networkMode != 0 {renderNetwork(networkMode)}
+        if networkStatus.isVisible != (networkMode != 0) { networkStatus.isVisible=networkMode != 0 }
+        let spoken=menuMeter.items.map{$0.kind == .status ? verdict?.headline ?? L("Ölçüm bekleniyor","Waiting for a reading"):"\($0.kind.title) \(pct($0.value))"}
+        status.button?.setAccessibilityValue(paused ? L("Duraklatıldı","Paused"):spoken.joined(separator:", "))
+        if let sample=last,!items.isEmpty {
+            let systemTip=(paused ? L("İzleme duraklatıldı","Monitoring is paused"):verdict?.headline ?? "")+"\n\(Metric.cpu.title) \(pct(sample.cpu)) · \(Metric.memory.title) \(pct(ram))\n"+L("Tıkla: panel · Sağ tık: seçenekler","Click: panel · Right-click: options")
+            if status.button?.toolTip != systemTip {status.button?.toolTip=systemTip}
+        }
+    }
+    private func renderNetwork(_ mode:Int) {
         let traffic=networkText()
-        menuMeter.level=menuMode==1 ? last.flatMap{$0.memoryValid && $0.ramTotal>0 ? $0.ramUsed/$0.ramTotal*100:nil} : last?.cpu
-        menuMeter.mode=menuMode;menuMeter.metric=value;menuMeter.paused=paused;menuMeter.alert=hot && !paused
-        if status.length != menuMeter.preferredWidth {status.length=menuMeter.preferredWidth}
         networkMeter.traffic=traffic;networkMeter.paused=paused
         if networkStatus.length != networkMeter.preferredWidth {networkStatus.length=networkMeter.preferredWidth}
-        if networkStatus.isVisible != (networkMode != 0) { networkStatus.isVisible=networkMode != 0 }
-        let primary=paused ? L("Duraklatıldı","Paused"):menuMode==2 ? "Nabız":"\(menuMode==1 ? "RAM":"CPU") \(value)"
-        status.button?.setAccessibilityValue(primary)
-        networkStatus.button?.setAccessibilityValue((networkMode==2 ? L("Bugün ölçülen","Measured today"):L("Anlık hız","Current speed"))+" · "+traffic)
-        if let sample=last {
-            let systemTip="CPU \(percent(sample.cpu)) · RAM \(gib(sample.ramUsed))/\(gib(sample.ramTotal)) GiB\n"+L("Tıkla: sistem paneli · Sağ tık: seçenekler","Click: system panel · Right-click: options")
-            let networkTip=L("İndirme","Download")+" \(compactSpeed(sample.download)) · "+L("Gönderme","Upload")+" \(compactSpeed(sample.upload))\n"+L("Bugün","Today")+" ↓ \(compactBytes(sample.today.received)) ↑ \(compactBytes(sample.today.sent))\n"+L("Tıkla: ağ paneli · Sağ tık: seçenekler","Click: network panel · Right-click: options")
-            if status.button?.toolTip != systemTip {status.button?.toolTip=systemTip}
-            if networkStatus.button?.toolTip != networkTip {networkStatus.button?.toolTip=networkTip}
-        }
+        networkStatus.button?.setAccessibilityValue((mode==2 ? L("Bugün ölçülen","Measured today"):L("Anlık hız","Current speed"))+" · "+traffic)
+        guard let sample=last else {return}
+        let networkTip=L("İndirme","Download")+" \(speed(sample.download)) · "+L("Gönderme","Upload")+" \(speed(sample.upload))\n"+L("Bugün","Today")+" ↓ \(bytes(sample.today.received)) ↑ \(bytes(sample.today.sent))\n"+L("Tıkla: ağ paneli · Sağ tık: seçenekler","Click: network panel · Right-click: options")
+        if networkStatus.button?.toolTip != networkTip {networkStatus.button?.toolTip=networkTip}
     }
 
     private func makeStatus(_ meter:MenuMeter,name:String,label:String)->NSStatusItem {
@@ -333,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard !quiet,historyWindow?.window?.isVisible != true,settingsWindow?.window?.isVisible != true,!systemPopover.isShown,!networkPopover.isShown else {return}
+        guard !quiet,historyWindow?.window?.isVisible != true,settingsWindow?.window?.isVisible != true,welcomeWindow==nil,!Prefs.welcomePending,!systemPopover.isShown,!networkPopover.isShown else {return}
         // Finder'dan yeniden açma: sistem paneli.
         showPanel(network:false)
     }
@@ -345,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let popover=network ? networkPopover:systemPopover
         let other=network ? systemPopover:networkPopover
         if other.isShown {other.performClose(nil)}
-        let item:NSStatusItem=network && networkStatus.isVisible ? networkStatus:status
+        let item:NSStatusItem=(network && networkStatus.isVisible) || !status.isVisible ? networkStatus:status // Gizli öğenin paneli görünen öğeden açılır.
         guard !popover.isShown,let button=item.button else {return}
         if network {
             if let sample=last {networkPanel.update(sample,traces:traces)} else {_ = networkPanel.view;networkPanel.fitSize()}
@@ -356,6 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             systemPanel.setPaused(paused)
         }
         NSApp.activate(ignoringOtherApps: true)
+        popover.appearance=NSApp.effectiveAppearance // Yoksa menü çubuğunun görünümünü alır, ayarı izlemez.
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         if userInitiated && !quiet { considerReview(popover) }
     }
@@ -364,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         StoreReview.recordUsage()
         DispatchQueue.main.asyncAfter(deadline:.now()+2.5) { [weak self] in
             guard let self=self,popover.isShown,let sample=self.last else {return}
-            let alerting=self.menuMeter.alert || (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold) || sample.pressure>=2 || thermalLevel()>=2
+            let alerting=self.menuMeter.alert || (self.verdict?.severity ?? .calm) > .calm || (sample.cpu ?? 0)>=Double(Prefs.cpuThreshold) || sample.pressure>=2 || thermalLevel()>=2
             StoreReview.requestIfAppropriate(moment:ReviewMoment(userOpenedPanel:true,sessionSeconds:Date().timeIntervalSince(self.launchDate),alerting:alerting,paused:self.paused,storageError:sample.storageError != nil))
         }
     }
@@ -390,14 +405,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 menu.addItem(choice(title,index,Prefs.networkDirection==index,#selector(changeDirection(_:))))
             }
             menu.addItem(.separator())
-            menu.addItem(choice(L("Ağ öğesini gizle","Hide network item"),0,false,#selector(changeNetwork(_:))))
-        } else {
-            for (index, title) in [L("CPU yüzdesi","CPU percentage"),L("RAM yüzdesi","RAM percentage"),L("Kısa N simgesi","Compact N icon")].enumerated() {
-                menu.addItem(choice(title,index,Prefs.menuMode==index,#selector(changeMode(_:))))
+            let hide=choice(L("Ağ öğesini gizle","Hide network item"),0,false,#selector(changeNetwork(_:)))
+            if !Prefs.systemItemVisible {hide.action=nil} // Son görünen öğe gizlenemez.
+            menu.addItem(hide)
+            if !Prefs.systemItemVisible {
+                menu.addItem(choice(L("Sistem öğesini göster","Show system item"),1,false,#selector(changeSystemItem(_:))))
+                menu.addItem(choice(L("Sistem panelini aç","Open system panel"),0,false,#selector(openPanel(_:))))
             }
+        } else {
+            for (index,item) in MenuItem.allCases.enumerated() {
+                menu.addItem(choice(item.title,index,Prefs.menuItems.contains(item),#selector(toggleItem(_:))))
+            }
+            menu.addItem(.separator())
+            let hide=choice(L("Sistem öğesini gizle","Hide system item"),0,false,#selector(changeSystemItem(_:)))
+            if Prefs.networkMode==0 {hide.action=nil}
+            menu.addItem(hide)
             if Prefs.networkMode==0 {
-                menu.addItem(.separator())
                 menu.addItem(choice(L("Ağ öğesini göster","Show network item"),1,false,#selector(changeNetwork(_:))))
+                menu.addItem(choice(L("Ağ panelini aç","Open network panel"),1,false,#selector(openPanel(_:))))
             }
         }
         menu.addItem(.separator())
@@ -414,14 +439,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.menu = optionsMenu(network:network); item.button?.performClick(nil); item.menu = nil
     }
     private func preferencesChanged(restart:Bool) {
-        renderStatus();settingsWindow?.load()
+        Prefs.applyAppearance();renderStatus();settingsWindow?.load()
+        if systemPopover.isShown && !Prefs.systemItemVisible {systemPopover.performClose(nil)}
         if networkPopover.isShown && Prefs.networkMode==0 {networkPopover.performClose(nil)}
         if systemPopover.isShown,let last {systemPanel.update(last,traces:traces)}
         if restart && !paused {traces.clear();start()}
     }
     @objc private func changeNetwork(_ sender:NSMenuItem){Prefs.networkMode=sender.tag;preferencesChanged(restart:false)}
     @objc private func changeDirection(_ sender:NSMenuItem){Prefs.networkDirection=sender.tag;preferencesChanged(restart:false)}
-    @objc private func changeMode(_ sender: NSMenuItem) { Prefs.menuMode = sender.tag; preferencesChanged(restart:false) }
+    @objc private func changeSystemItem(_ sender:NSMenuItem){Prefs.systemItemVisible=sender.tag==1;preferencesChanged(restart:false)}
+    @objc private func openPanel(_ sender:NSMenuItem){let network=sender.tag==1;DispatchQueue.main.async{[weak self] in self?.showPanel(network:network)}}
+    @objc private func toggleItem(_ sender:NSMenuItem) {
+        var items=Set(Prefs.menuItems);items.formSymmetricDifference([MenuItem.allCases[sender.tag]])
+        Prefs.menuItems=Array(items);preferencesChanged(restart:false)
+    }
+    private func showWelcome() {
+        if welcomeWindow==nil {
+            let controller=WelcomeController()
+            controller.onDone={[weak self] chosen in
+                self?.preferencesChanged(restart:false)
+                // Panel, simgenin nerede olduğunu göstererek açılır.
+                DispatchQueue.main.async {self?.welcomeWindow=nil;if chosen {self?.showPanel(network:false)}}
+            }
+            welcomeWindow=controller;controller.window?.center()
+        }
+        NSApp.activate(ignoringOtherApps:true);welcomeWindow?.showWindow(nil);welcomeWindow?.window?.makeKeyAndOrderFront(nil)
+    }
     @objc private func showSettings() {
         if settingsWindow==nil {
             let controller=SettingsController()
@@ -491,5 +534,7 @@ if CommandLine.arguments.contains("--self-test") {
 } else {
     let app = NSApplication.shared
     if NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "local.nabiz.monitor").contains(where: { $0.processIdentifier != getpid() }) { exit(0) }
+    // Kayıt dosyası Reader ile oluşur; mevcut kurulum ondan önce ayırt edilir.
+    Prefs.prepare(existingData:FileManager.default.fileExists(atPath:NSHomeDirectory()+"/Library/Application Support/Nabiz/metrics.sqlite3"))
     let delegate = AppDelegate(); app.delegate = delegate; withExtendedLifetime(delegate) { app.run() }
 }

@@ -1,3 +1,4 @@
+#include <errno.h>
 #include "Metrics.h"
 #include <IOKit/IOKitLib.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -143,9 +144,16 @@ int mb_processes(MBProcess *entries,int capacity) {
     if(mach_timebase_info(&timebase)!=KERN_SUCCESS || !timebase.denom)return -1;
     // These read-only APIs are allowed by App Sandbox without process exceptions.
     int mib[]={CTL_KERN,KERN_PROC,KERN_PROC_ALL,0};size_t length=0;
-    if(sysctl(mib,4,NULL,&length,NULL,0)!=0 || !length || length>16*1024*1024)return -1;
-    struct kinfo_proc *processes=malloc(length);if(!processes)return -1;
-    if(sysctl(mib,4,processes,&length,NULL,0)!=0){free(processes);return -1;}
+    struct kinfo_proc *processes=NULL;
+    // The list can grow between the size query and the copy: leave headroom and retry on ENOMEM.
+    for(int attempt=0;;attempt++){
+        if(sysctl(mib,4,NULL,&length,NULL,0)!=0 || !length || length>16*1024*1024)return -1;
+        length+=length/8+32*sizeof(*processes);
+        processes=malloc(length);if(!processes)return -1;
+        if(sysctl(mib,4,processes,&length,NULL,0)==0)break;
+        int error=errno;free(processes);
+        if(error!=ENOMEM || attempt==2)return -1;
+    }
     int count=0;
     for(size_t i=0;i<length/sizeof(*processes) && count<capacity;i++){
         pid_t pid=processes[i].kp_proc.p_pid;
