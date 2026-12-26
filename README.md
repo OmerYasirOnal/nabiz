@@ -63,6 +63,7 @@ Nabız reads system statistics through public APIs only: `host_statistics`, `sys
 | `app/History.swift` | History window |
 | `app/Settings.swift` | Preferences, language helper `L(tr, en)` |
 | `app/Ledger.swift` | Local SQLite storage |
+| `app/Review.swift` | App Store rating prompt timing (App Store build only, system dialog) |
 | `app/Metrics.c` | Low-level host, process and SMC reads |
 | `app/check.zsh` | Signature, sandbox and live metric checks |
 
